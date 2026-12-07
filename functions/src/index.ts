@@ -16,10 +16,9 @@ function getDhakaDate(date = new Date()): string {
   }).format(date);
 }
 
-async function assertAdmin(uid: string, tokenEmail?: string, emailVerified?: boolean) {
-  if (emailVerified && tokenEmail === 'shayedafride@gmail.com') return;
-  const adminDoc = await db.collection('admin_users').doc(uid).get();
-  if (!adminDoc.exists) {
+async function assertAdmin(_uid: string, tokenEmail?: string, emailVerified?: boolean) {
+  const configured = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+  if (!configured || !emailVerified || (tokenEmail || '').trim().toLowerCase() !== configured) {
     throw new HttpsError('permission-denied', 'Authorized Admin privileges required.');
   }
 }
@@ -414,7 +413,8 @@ export const requestMobileRecharge = onCall(async (request) => {
   }
 
   const settingsSnap = await db.collection('app_settings').doc('global').get();
-  const rate = Number(settingsSnap.data()?.conversionRateBdtPer100Pts ?? 25);
+  const rawRate = Number(settingsSnap.data()?.conversionRateBdtPer100Pts ?? 0.5);
+  const rate = rawRate === 25 && settingsSnap.data()?.conversionRateV2 !== true ? 0.5 : rawRate;
   const pointsRequired = Math.ceil((amountBdt / rate) * 100);
   const requestId = `RCH_${uid.slice(0, 6)}_${Date.now()}`;
 

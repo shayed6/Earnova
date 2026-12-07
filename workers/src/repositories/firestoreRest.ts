@@ -15,7 +15,42 @@ export interface WorkersEnv {
   YOUTUBE_DATA_API_KEY?: string;
   AD_PROVIDER_HMAC_SECRET?: string;
   ADMOB_SSV_ENABLED?: string;
+  ADMIN_EMAIL?: string;
   ASSETS?: { fetch: (req: Request) => Promise<Response> };
+}
+
+export interface AtomicWrite {
+  collection: string;
+  docId: string;
+  data: Record<string, unknown>;
+  mustNotExist?: boolean;
+}
+
+export interface FirestoreStore {
+  getDoc(collection: string, docId: string): Promise<Record<string, unknown> | null>;
+  setDoc(collection: string, docId: string, data: Record<string, unknown>): Promise<void>;
+  deleteDoc(collection: string, docId: string): Promise<void>;
+  queryByUser(
+    collectionId: string,
+    fieldPath: string,
+    uid: string,
+    limitCount?: number
+  ): Promise<Array<Record<string, unknown>>>;
+  queryByField(
+    collectionId: string,
+    fieldPath: string,
+    value: string | boolean | number,
+    limitCount?: number
+  ): Promise<Array<Record<string, unknown>>>;
+  queryActive(collectionId: string, limitCount?: number): Promise<Array<Record<string, unknown>>>;
+  listCollection(collectionId: string, limitCount?: number): Promise<Array<Record<string, unknown>>>;
+  queryPaginatedDesc(
+    collectionId: string,
+    orderField: string,
+    limitCount: number,
+    cursorValue?: string
+  ): Promise<Array<Record<string, unknown>>>;
+  commitAtomic(writes: AtomicWrite[]): Promise<void>;
 }
 
 let cachedAccessToken: { token: string; expiresAt: number } | null = null;
@@ -154,7 +189,7 @@ function fromFirestoreValue(val: FirestoreValue): unknown {
   return null;
 }
 
-export class FirestoreRestClient {
+export class FirestoreRestClient implements FirestoreStore {
   private baseUrl: string;
   private docPrefix: string;
 
@@ -195,6 +230,19 @@ export class FirestoreRestClient {
     }
   }
 
+  async deleteDoc(collection: string, docId: string): Promise<void> {
+    const token = await getGoogleAccessToken(this.env);
+    const res = await fetch(`${this.baseUrl}/${encodeURIComponent(collection)}/${encodeURIComponent(docId)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+    if (res.status === 404) return;
+    if (!res.ok) {
+      const txt = await res.text();
+      throw new Error(`Firestore DELETE failed (${res.status}): ${txt}`);
+    }
+  }
+
   async queryByUser(
     collectionId: string,
     fieldPath: string,
@@ -228,18 +276,99 @@ export class FirestoreRestClient {
     return rows.filter((r) => r.document).map((r) => fromFirestoreFields(r.document!.fields));
   }
 
+  async queryByField(
+    collectionId: string,
+    fieldPath: string,
+    value: string | boolean | number,
+    limitCount = 25
+  ): Promise<Array<Record<string, unknown>>> {
+    const token = await getGoogleAccessToken(this.env);
+    const res = await fetch(`${this.baseUrl}:runQuery`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId }],
+          where: {
+            fieldFilter: {
+              field: { fieldPath },
+              op: 'EQUAL',
+              value: toFirestoreValue(value),
+            },
+          },
+          limit: limitCount,
+        },
+      }),
+    });
+    if (!res.ok) return [];
+    const rows = (await res.json()) as Array<{ document?: { fields?: Record<string, FirestoreValue> } }>;
+    return rows.filter((r) => r.document).map((r) => fromFirestoreFields(r.document!.fields));
+  }
+
+  async queryActive(collectionId: string, limitCount = 30): Promise<Array<Record<string, unknown>>> {
+    return this.queryByField(collectionId, 'active', true, limitCount);
+  }
+
+  async listCollection(collectionId: string, limitCount = 100): Promise<Array<Record<string, unknown>>> {
+    const token = await getGoogleAccessToken(this.env);
+    const res = await fetch(`${this.baseUrl}:runQuery`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        structuredQuery: {
+          from: [{ collectionId }],
+          limit: limitCount,
+        },
+      }),
+    });
+    if (!res.ok) return [];
+    const rows = (await res.json()) as Array<{ document?: { fields?: Record<string, FirestoreValue> } }>;
+    return rows.filter((r) => r.document).map((r) => fromFirestoreFields(r.document!.fields));
+  }
+
+  async queryPaginatedDesc(
+    collectionId: string,
+    orderField: string,
+    limitCount: number,
+    cursorValue?: string
+  ): Promise<Array<Record<string, unknown>>> {
+    const token = await getGoogleAccessToken(this.env);
+    const structuredQuery: Record<string, unknown> = {
+      from: [{ collectionId }],
+      orderBy: [{ field: { fieldPath: orderField }, direction: 'DESCENDING' }],
+      limit: limitCount,
+    };
+    if (cursorValue) {
+      structuredQuery.startAt = {
+        values: [{ stringValue: cursorValue }],
+        before: false,
+      };
+    }
+
+    const res = await fetch(`${this.baseUrl}:runQuery`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ structuredQuery }),
+    });
+    if (!res.ok) return [];
+    const rows = (await res.json()) as Array<{ document?: { fields?: Record<string, FirestoreValue> } }>;
+    return rows.filter((r) => r.document).map((r) => fromFirestoreFields(r.document!.fields));
+  }
+
   /**
    * Atomic Firestore :commit executing multiple writes with preconditions
    * (e.g., creating an idempotent ledger entry + updating wallet balance together).
    */
-  async commitAtomic(
-    writes: Array<{
-      collection: string;
-      docId: string;
-      data: Record<string, unknown>;
-      mustNotExist?: boolean;
-    }>
-  ): Promise<void> {
+  async commitAtomic(writes: AtomicWrite[]): Promise<void> {
     const token = await getGoogleAccessToken(this.env);
     const formattedWrites = writes.map((w) => {
       const fields: Record<string, FirestoreValue> = {};

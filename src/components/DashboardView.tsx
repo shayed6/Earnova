@@ -13,6 +13,12 @@ import {
 import { useLanguage } from '../context/LanguageContext';
 import { useRewards } from '../context/RewardsContext';
 import { getDhakaDateString } from '../data/mockSandbox';
+import {
+  formatBdtAmount,
+  formatPointsX100,
+  formatPointsX100AsBdt,
+  resolveEffectiveBdtPer100Pts,
+} from '../utils/points';
 
 export const DashboardView: React.FC = () => {
   const { language, t } = useLanguage();
@@ -24,6 +30,7 @@ export const DashboardView: React.FC = () => {
     checkins,
     referrals,
     socialVideos,
+    adStatus,
     claimDailyCheckin,
     busyAction,
   } = useRewards();
@@ -31,52 +38,57 @@ export const DashboardView: React.FC = () => {
   const todayDhaka = getDhakaDateString();
   const checkedInToday = checkins.some((c) => c.dhakaDate === todayDhaka);
   const currentStreak = checkins[0]?.streakCount ?? 0;
-  const qualifiedReferrals = referrals.filter((r) => r.status === 'qualified').length;
+  const qualifiedReferrals = referrals.filter(
+    (r) => r.status === 'rewarded' || r.status === 'qualified'
+  ).length;
   const totalVerifiedViews = socialVideos.reduce((acc, v) => acc + v.verifiedViews, 0);
 
-  const bdtEstimate = ((wallet.availablePoints / 100) * settings.conversionRateBdtPer100Pts).toFixed(0);
+  const effectiveRate = resolveEffectiveBdtPer100Pts(settings.conversionRateBdtPer100Pts);
+  const bdtEstimate = formatPointsX100AsBdt(wallet.availablePoints_x100, effectiveRate);
   const dailyProgressPct = Math.min(
     100,
-    Math.round((wallet.todayEarnedPoints / Math.max(1, settings.dailyEarnCapPoints)) * 100)
+    Math.round(
+      (wallet.todayEarnedPoints_x100 / Math.max(1, settings.dailyEarnCapPoints_x100)) * 100
+    )
   );
 
   const quickModules = [
     {
       to: '/quiz',
       title: t.nav.quiz,
-      desc: `Up to ${settings.dailyQuizLimit} verified attempts/day`,
+      desc: `${formatPointsX100(settings.quizPointsPerCorrect_x100)} ${t.common.pts} / correct answer`,
       icon: HelpCircle,
     },
     {
       to: '/watch-ads',
       title: t.nav.watchAds,
       desc: settings.adProviderConfigured
-        ? `${settings.adPointsPerCompletion} pts/ad`
-        : 'Provider setup required',
+        ? `${formatPointsX100(settings.adPointsPerCompletion_x100)} ${t.common.pts}/video (${adStatus.completedToday}/${adStatus.dailyLimit} today)`
+        : `${formatPointsX100(settings.adPointsPerCompletion_x100)} ${t.common.pts}/video · Setup required`,
       icon: Tv,
     },
     {
       to: '/checkin',
       title: t.nav.checkin,
-      desc: `${settings.checkinDailyPoints} pts · ${currentStreak}d streak`,
+      desc: `+${formatPointsX100(settings.checkinDailyPoints_x100)} ${t.common.pts} · ${currentStreak}d streak`,
       icon: CalendarCheck2,
     },
     {
       to: '/social-video',
       title: t.nav.socialVideo,
-      desc: `${settings.socialPointsPer500Views} pts / 500 views`,
+      desc: `${formatPointsX100(settings.socialPointsPer500Views_x100)} ${t.common.pts} / 500 views`,
       icon: PlaySquare,
     },
     {
       to: '/referrals',
       title: t.nav.referrals,
-      desc: `${settings.referralRewardPoints} pts / qualified friend`,
+      desc: `${formatPointsX100(settings.referralRewardPoints_x100)} ${t.common.pts} at ${formatPointsX100(settings.referralQualificationThreshold_x100)} qualifying pts`,
       icon: Users,
     },
     {
-      to: '/redeem',
-      title: t.nav.redeem,
-      desc: 'BD Recharge & Gift Cards',
+      to: '/rewards',
+      title: t.nav.rewards,
+      desc: 'Rates, BD Recharge & Gift Cards',
       icon: Gift,
     },
   ];
@@ -117,16 +129,16 @@ export const DashboardView: React.FC = () => {
                 {t.dashboard.availablePoints}
               </div>
               <div className="text-4xl md:text-5xl font-bold tracking-tight tabular-nums">
-                {wallet.availablePoints.toLocaleString()}
+                {formatPointsX100(wallet.availablePoints_x100)}
                 <span className="text-lg font-medium text-white/75 ml-2">{t.common.pts}</span>
               </div>
               <div className="text-xs text-[#EAF1FC]/80 mt-1.5 tabular-nums">
-                ≈ {bdtEstimate} {t.common.bdt} ({settings.conversionRateBdtPer100Pts} {t.common.bdt} / 100 {t.common.pts})
+                ≈ ৳{bdtEstimate} {t.common.bdt} (100 {t.common.pts} = {formatBdtAmount(effectiveRate, true)})
               </div>
             </div>
 
             <Link
-              to="/redeem"
+              to="/rewards"
               className="min-h-[42px] px-4 py-2 rounded-xl bg-white text-[#0B1F45] hover:bg-[#EAF1FC] text-xs font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap"
             >
               {t.nav.redeem}
@@ -138,19 +150,19 @@ export const DashboardView: React.FC = () => {
             <div>
               <div className="text-[11px] text-white/65">{t.dashboard.pendingPoints}</div>
               <div className="text-lg font-bold tabular-nums mt-0.5">
-                {wallet.pendingPoints.toLocaleString()}
+                {formatPointsX100(wallet.pendingPoints_x100)}
               </div>
             </div>
             <div>
               <div className="text-[11px] text-white/65">{t.dashboard.redeemedPoints}</div>
               <div className="text-lg font-bold tabular-nums mt-0.5">
-                {wallet.redeemedPoints.toLocaleString()}
+                {formatPointsX100(wallet.redeemedPoints_x100)}
               </div>
             </div>
             <div>
               <div className="text-[11px] text-white/65">{t.dashboard.lifetimeEarned}</div>
               <div className="text-lg font-bold tabular-nums mt-0.5">
-                {wallet.lifetimeEarnedPoints.toLocaleString()}
+                {formatPointsX100(wallet.lifetimeEarnedPoints_x100)}
               </div>
             </div>
           </div>
@@ -162,7 +174,7 @@ export const DashboardView: React.FC = () => {
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-semibold text-[#0B1F45]/70">{t.dashboard.todayEarnings}</span>
               <span className="text-xs font-mono font-semibold text-[#2878F0] tabular-nums">
-                {wallet.todayEarnedPoints} / {settings.dailyEarnCapPoints} {t.common.pts}
+                {formatPointsX100(wallet.todayEarnedPoints_x100)} / {formatPointsX100(settings.dailyEarnCapPoints_x100)} {t.common.pts}
               </span>
             </div>
             <div className="w-full h-2.5 rounded-full bg-[#EAF1FC] overflow-hidden mb-2">
@@ -239,7 +251,7 @@ export const DashboardView: React.FC = () => {
             </p>
           </div>
           <span className="text-xs font-mono font-semibold text-[#174EA6] tabular-nums">
-            {t.dashboard.lifetimeEarned}: {wallet.lifetimeEarnedPoints.toLocaleString()} {t.common.pts}
+            {t.dashboard.lifetimeEarned}: {formatPointsX100(wallet.lifetimeEarnedPoints_x100)} {t.common.pts}
           </span>
         </div>
 
@@ -252,20 +264,25 @@ export const DashboardView: React.FC = () => {
               weekday: 'short',
               timeZone: 'Asia/Dhaka',
             }).format(d);
-            const total = transactions
-              .filter((tx) => tx.pointsAmount > 0 && getDhakaDateString(new Date(tx.createdAt)) === key)
-              .reduce((sum, tx) => sum + tx.pointsAmount, 0);
-            return { key, label, total };
+            const total_x100 = transactions
+              .filter(
+                (tx) =>
+                  tx.points_x100 > 0 &&
+                  tx.type !== 'REDEMPTION' &&
+                  getDhakaDateString(new Date(tx.createdAt)) === key
+              )
+              .reduce((sum, tx) => sum + tx.points_x100, 0);
+            return { key, label, total_x100 };
           });
-          const maxVal = Math.max(100, ...days.map((d) => d.total));
+          const maxVal = Math.max(2500, ...days.map((d) => d.total_x100));
           return (
             <div className="grid grid-cols-7 gap-3 items-end h-40 pt-4">
               {days.map((day) => {
-                const heightPct = Math.max(8, Math.round((day.total / maxVal) * 100));
+                const heightPct = Math.max(8, Math.round((day.total_x100 / maxVal) * 100));
                 return (
                   <div key={day.key} className="flex flex-col items-center justify-end h-full gap-2">
                     <span className="text-[11px] font-mono font-semibold text-[#0B1F45]/75 tabular-nums">
-                      {day.total > 0 ? `+${day.total}` : '0'}
+                      {day.total_x100 > 0 ? formatPointsX100(day.total_x100, { signed: true }) : '0'}
                     </span>
                     <div className="w-full max-w-[44px] flex-1 flex items-end bg-[#EAF1FC]/70 rounded-xl p-1">
                       <div
@@ -320,7 +337,7 @@ export const DashboardView: React.FC = () => {
                         {language === 'bn' && tx.descriptionBn ? tx.descriptionBn : tx.description}
                       </div>
                       <div className="text-xs text-[#0B1F45]/50">
-                        {tx.type.replace(/_/g, ' ')} · {new Date(tx.createdAt).toLocaleDateString()}
+                        {tx.type} · {tx.source} · {new Date(tx.createdAt).toLocaleDateString()}
                       </div>
                     </td>
                     <td className="py-3.5 px-4 text-xs font-semibold">
@@ -338,10 +355,10 @@ export const DashboardView: React.FC = () => {
                     </td>
                     <td
                       className={`py-3.5 px-6 text-right font-mono font-bold tabular-nums whitespace-nowrap ${
-                        tx.pointsAmount >= 0 ? 'text-[#16A36A]' : 'text-[#0B1F45]'
+                        tx.points_x100 >= 0 ? 'text-[#16A36A]' : 'text-[#0B1F45]'
                       }`}
                     >
-                      {tx.pointsAmount >= 0 ? `+${tx.pointsAmount}` : tx.pointsAmount} {t.common.pts}
+                      {formatPointsX100(tx.points_x100, { signed: true })} {t.common.pts}
                     </td>
                   </tr>
                 ))}

@@ -33,16 +33,13 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerified() && (
-        request.auth.token.email == 'shayedafride@gmail.com' ||
-        exists(/databases/$(database)/documents/admin_users/$(request.auth.uid))
-      );
+      return isVerified() && request.auth.token.email == 'shayedafride@gmail.com';
     }
 
     // --- Entity Validation Blueprints ---
     function isValidUser(data) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'language', 'referralCode', 'status', 'role', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'displayName', 'email', 'phone', 'country', 'language', 'referralCode', 'referredBy', 'status', 'role', 'emailVerified', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'phone', 'country', 'language', 'referralCode', 'referredBy', 'referredByUid', 'status', 'role', 'emailVerified', 'createdAt', 'updatedAt'])
         && data.uid is string && isValidId(data.uid)
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
@@ -51,6 +48,7 @@ service cloud.firestore {
         && data.language in ['en', 'bn']
         && data.referralCode is string && data.referralCode.size() >= 4 && data.referralCode.size() <= 24 && data.referralCode.matches('^[A-Z0-9]+$')
         && (!('referredBy' in data) || (data.referredBy is string && data.referredBy.size() <= 24))
+        && (!('referredByUid' in data) || (data.referredByUid is string && data.referredByUid.size() <= 128))
         && data.status in ['active', 'suspended', 'flagged']
         && data.role == 'user'
         && (!('emailVerified' in data) || data.emailVerified is bool)
@@ -59,46 +57,53 @@ service cloud.firestore {
     }
 
     function isValidWallet(data) {
-      return data.keys().hasAll(['uid', 'availablePoints', 'pendingPoints', 'redeemedPoints', 'lifetimeEarnedPoints', 'todayEarnedPoints', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'availablePoints', 'pendingPoints', 'redeemedPoints', 'lifetimeEarnedPoints', 'todayEarnedPoints', 'lastEarnedDate', 'updatedAt'])
+      return data.keys().hasAll(['uid', 'availablePoints_x100', 'pendingPoints_x100', 'redeemedPoints_x100', 'lifetimeEarnedPoints_x100', 'qualifyingEarnedPoints_x100', 'todayEarnedPoints_x100', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'availablePoints_x100', 'pendingPoints_x100', 'redeemedPoints_x100', 'lifetimeEarnedPoints_x100', 'qualifyingEarnedPoints_x100', 'todayEarnedPoints_x100', 'lastEarnedDate', 'rewardedVideosToday', 'rewardedVideoDate', 'updatedAt'])
         && isValidId(data.uid)
-        && data.availablePoints is int && data.availablePoints >= 0
-        && data.pendingPoints is int && data.pendingPoints >= 0
-        && data.redeemedPoints is int && data.redeemedPoints >= 0
-        && data.lifetimeEarnedPoints is int && data.lifetimeEarnedPoints >= 0
-        && data.todayEarnedPoints is int && data.todayEarnedPoints >= 0
+        && data.availablePoints_x100 is int && data.availablePoints_x100 >= 0
+        && data.pendingPoints_x100 is int && data.pendingPoints_x100 >= 0
+        && data.redeemedPoints_x100 is int && data.redeemedPoints_x100 >= 0
+        && data.lifetimeEarnedPoints_x100 is int && data.lifetimeEarnedPoints_x100 >= 0
+        && data.qualifyingEarnedPoints_x100 is int && data.qualifyingEarnedPoints_x100 >= 0
+        && data.todayEarnedPoints_x100 is int && data.todayEarnedPoints_x100 >= 0
         && (!('lastEarnedDate' in data) || (data.lastEarnedDate is string && data.lastEarnedDate.size() <= 16))
+        && (!('rewardedVideosToday' in data) || (data.rewardedVideosToday is int && data.rewardedVideosToday >= 0 && data.rewardedVideosToday <= 50))
+        && (!('rewardedVideoDate' in data) || (data.rewardedVideoDate is string && data.rewardedVideoDate.size() <= 16))
         && data.updatedAt is timestamp;
     }
 
     function isValidWalletTransaction(data) {
-      return data.keys().hasAll(['transactionId', 'userId', 'type', 'pointsAmount', 'status', 'referenceId', 'idempotencyKey', 'description', 'createdAt'])
-        && data.keys().hasOnly(['transactionId', 'userId', 'type', 'pointsAmount', 'status', 'referenceId', 'idempotencyKey', 'description', 'createdAt'])
+      return data.keys().hasAll(['transactionId', 'userId', 'type', 'points_x100', 'status', 'source', 'referenceId', 'idempotencyKey', 'description', 'createdAt', 'metadata'])
+        && data.keys().hasOnly(['transactionId', 'userId', 'type', 'points_x100', 'status', 'source', 'referenceId', 'idempotencyKey', 'description', 'descriptionBn', 'createdAt', 'metadata'])
         && isValidId(data.transactionId)
         && isValidId(data.userId)
-        && data.type in ['quiz_reward', 'ad_reward', 'daily_checkin', 'referral_reward', 'social_video_reward', 'mobile_recharge', 'gift_card_redemption', 'admin_adjustment']
-        && data.pointsAmount is int
+        && data.type in ['QUIZ_REWARD', 'REWARD_VIDEO', 'REFERRAL_REWARD', 'SOCIAL_VIDEO_REWARD', 'DAILY_CHECKIN', 'REDEMPTION', 'ADMIN_ADJUSTMENT']
+        && data.points_x100 is int
         && data.status in ['completed', 'pending', 'reversed', 'failed']
+        && data.source is string && data.source.size() >= 1 && data.source.size() <= 64
         && data.referenceId is string && data.referenceId.size() <= 128
         && data.idempotencyKey is string && data.idempotencyKey.size() <= 128
         && data.description is string && data.description.size() <= 240
+        && (!('descriptionBn' in data) || (data.descriptionBn is string && data.descriptionBn.size() <= 240))
+        && data.metadata is map
         && data.createdAt is timestamp;
     }
 
     function isValidQuizCategory(data) {
       return data.keys().hasAll(['id', 'name', 'nameBn', 'active', 'sortOrder'])
-        && data.keys().hasOnly(['id', 'name', 'nameBn', 'description', 'active', 'sortOrder'])
+        && data.keys().hasOnly(['id', 'name', 'nameBn', 'description', 'descriptionBn', 'active', 'sortOrder'])
         && isValidId(data.id)
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
         && data.nameBn is string && data.nameBn.size() >= 1 && data.nameBn.size() <= 80
         && (!('description' in data) || (data.description is string && data.description.size() <= 200))
+        && (!('descriptionBn' in data) || (data.descriptionBn is string && data.descriptionBn.size() <= 200))
         && data.active is bool
         && data.sortOrder is int;
     }
 
     function isValidQuizChallenge(data) {
-      return data.keys().hasAll(['id', 'categoryId', 'difficulty', 'prompt', 'options', 'points', 'timeLimitSec', 'active'])
-        && data.keys().hasOnly(['id', 'categoryId', 'difficulty', 'prompt', 'promptBn', 'options', 'optionsBn', 'points', 'timeLimitSec', 'active'])
+      return data.keys().hasAll(['id', 'categoryId', 'difficulty', 'prompt', 'options', 'points_x100', 'timeLimitSec', 'active'])
+        && data.keys().hasOnly(['id', 'categoryId', 'difficulty', 'prompt', 'promptBn', 'options', 'optionsBn', 'points_x100', 'timeLimitSec', 'active'])
         && isValidId(data.id)
         && isValidId(data.categoryId)
         && data.difficulty in ['easy', 'medium', 'hard']
@@ -106,22 +111,39 @@ service cloud.firestore {
         && (!('promptBn' in data) || (data.promptBn is string && data.promptBn.size() <= 320))
         && data.options is list && data.options.size() >= 2 && data.options.size() <= 6 && data.options[0] is string
         && (!('optionsBn' in data) || (data.optionsBn is list && data.optionsBn.size() >= 2 && data.optionsBn.size() <= 6 && data.optionsBn[0] is string))
-        && data.points is int && data.points >= 1 && data.points <= 500
+        && data.points_x100 is int && data.points_x100 >= 1 && data.points_x100 <= 50000
         && data.timeLimitSec is int && data.timeLimitSec >= 5 && data.timeLimitSec <= 120
         && data.active is bool;
     }
 
     function isValidQuizSecret(data) {
-      return data.keys().hasAll(['questionId', 'correctIndex', 'points'])
-        && data.keys().hasOnly(['questionId', 'correctIndex', 'points'])
+      return data.keys().hasAll(['questionId', 'correctIndex', 'points_x100'])
+        && data.keys().hasOnly(['questionId', 'correctIndex', 'points_x100'])
         && isValidId(data.questionId)
         && data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex <= 5
-        && data.points is int && data.points >= 1 && data.points <= 500;
+        && data.points_x100 is int && data.points_x100 >= 1 && data.points_x100 <= 50000;
+    }
+
+    function isValidVideoCampaign(data) {
+      return data.keys().hasAll(['id', 'title', 'platform', 'originalUrl', 'videoId', 'creatorName', 'active', 'createdAt'])
+        && data.keys().hasOnly(['id', 'title', 'titleBn', 'platform', 'originalUrl', 'videoId', 'creatorName', 'category', 'categoryBn', 'durationLabel', 'active', 'createdAt'])
+        && isValidId(data.id)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && (!('titleBn' in data) || (data.titleBn is string && data.titleBn.size() <= 160))
+        && data.platform == 'youtube'
+        && data.originalUrl is string && data.originalUrl.size() >= 10 && data.originalUrl.size() <= 512 && data.originalUrl.matches('^https://.*')
+        && data.videoId is string && data.videoId.size() >= 2 && data.videoId.size() <= 64
+        && data.creatorName is string && data.creatorName.size() >= 1 && data.creatorName.size() <= 100
+        && (!('category' in data) || (data.category is string && data.category.size() <= 64))
+        && (!('categoryBn' in data) || (data.categoryBn is string && data.categoryBn.size() <= 64))
+        && (!('durationLabel' in data) || (data.durationLabel is string && data.durationLabel.size() <= 24))
+        && data.active is bool
+        && data.createdAt is timestamp;
     }
 
     function isValidSocialSubmission(data) {
-      return data.keys().hasAll(['submissionId', 'userId', 'platform', 'originalUrl', 'videoId', 'verificationMode', 'status', 'verifiedViews', 'creditedViews', 'remainderViews', 'pointsEarned', 'createdAt'])
-        && data.keys().hasOnly(['submissionId', 'userId', 'platform', 'originalUrl', 'videoId', 'title', 'creatorName', 'verificationMode', 'status', 'verifiedViews', 'creditedViews', 'remainderViews', 'pointsEarned', 'lastSyncedAt', 'createdAt'])
+      return data.keys().hasAll(['submissionId', 'userId', 'platform', 'originalUrl', 'videoId', 'verificationMode', 'status', 'verifiedViews', 'creditedViews', 'remainderViews', 'rewardedMilestones', 'pointsEarned_x100', 'createdAt'])
+        && data.keys().hasOnly(['submissionId', 'userId', 'platform', 'originalUrl', 'videoId', 'title', 'creatorName', 'verificationMode', 'status', 'verifiedViews', 'creditedViews', 'remainderViews', 'rewardedMilestones', 'pointsEarned_x100', 'providerReference', 'lastSyncedAt', 'createdAt'])
         && isValidId(data.submissionId)
         && isValidId(data.userId)
         && data.platform in ['youtube', 'facebook', 'tiktok', 'instagram']
@@ -134,39 +156,41 @@ service cloud.firestore {
         && data.verifiedViews is int && data.verifiedViews >= 0
         && data.creditedViews is int && data.creditedViews >= 0
         && data.remainderViews is int && data.remainderViews >= 0
-        && data.pointsEarned is int && data.pointsEarned >= 0
+        && data.rewardedMilestones is int && data.rewardedMilestones >= 0
+        && data.pointsEarned_x100 is int && data.pointsEarned_x100 >= 0
+        && (!('providerReference' in data) || (data.providerReference is string && data.providerReference.size() <= 128))
         && data.createdAt is timestamp;
     }
 
     function isValidGiftCard(data) {
-      return data.keys().hasAll(['id', 'category', 'title', 'valueLabel', 'pointsRequired', 'stockCount', 'active'])
-        && data.keys().hasOnly(['id', 'category', 'title', 'titleBn', 'valueLabel', 'pointsRequired', 'stockCount', 'imageKey', 'active', 'supplierMode', 'createdAt'])
+      return data.keys().hasAll(['id', 'category', 'title', 'valueLabel', 'pointsRequired_x100', 'stockCount', 'active'])
+        && data.keys().hasOnly(['id', 'category', 'title', 'titleBn', 'valueLabel', 'pointsRequired_x100', 'stockCount', 'imageKey', 'active', 'supplierMode', 'createdAt'])
         && isValidId(data.id)
         && data.category in ['Google Play', 'Amazon', 'Steam', 'Other']
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
         && (!('titleBn' in data) || (data.titleBn is string && data.titleBn.size() <= 100))
         && data.valueLabel is string && data.valueLabel.size() >= 1 && data.valueLabel.size() <= 32
-        && data.pointsRequired is int && data.pointsRequired >= 1
+        && data.pointsRequired_x100 is int && data.pointsRequired_x100 >= 100
         && data.stockCount is int && data.stockCount >= 0
         && data.active is bool;
     }
 
     function isValidRechargeRequest(data) {
-      return data.keys().hasAll(['requestId', 'userId', 'operator', 'phoneNumber', 'amountBdt', 'pointsRequired', 'status', 'createdAt'])
-        && data.keys().hasOnly(['requestId', 'userId', 'operator', 'phoneNumber', 'amountBdt', 'pointsRequired', 'status', 'providerReference', 'adminNote', 'createdAt', 'processedAt'])
+      return data.keys().hasAll(['requestId', 'userId', 'operator', 'phoneNumber', 'amountBdt', 'pointsRequired_x100', 'status', 'createdAt'])
+        && data.keys().hasOnly(['requestId', 'userId', 'operator', 'phoneNumber', 'amountBdt', 'pointsRequired_x100', 'status', 'providerReference', 'adminNote', 'createdAt', 'processedAt'])
         && isValidId(data.requestId)
         && isValidId(data.userId)
         && data.operator in ['Grameenphone', 'Robi', 'Banglalink', 'Airtel', 'Teletalk']
         && data.phoneNumber is string && data.phoneNumber.size() >= 11 && data.phoneNumber.size() <= 14 && data.phoneNumber.matches('^(\\+?88)?01[3-9][0-9]{8}$')
         && data.amountBdt is int && data.amountBdt >= 10 && data.amountBdt <= 5000
-        && data.pointsRequired is int && data.pointsRequired >= 10
+        && data.pointsRequired_x100 is int && data.pointsRequired_x100 >= 100
         && data.status in ['pending', 'processing', 'completed', 'rejected']
         && data.createdAt is timestamp;
     }
 
     // --- Collection Rules ---
 
-    // 1. Users (PII isolated to owner or admin)
+    // 1. Users (PII isolated to owner or admin; never readable by guests)
     match /users/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
       allow list: if isAdmin();
@@ -187,13 +211,15 @@ service cloud.firestore {
           && incoming().role == existing().role
           && incoming().status == existing().status
           && incoming().referralCode == existing().referralCode
+          && (!('referredBy' in existing()) || incoming().referredBy == existing().referredBy)
+          && (!('referredByUid' in existing()) || incoming().referredByUid == existing().referredByUid)
           && incoming().createdAt == existing().createdAt
           && incoming().updatedAt == request.time)
       );
       allow delete: if isValidId(uid) && isAdmin();
     }
 
-    // 2. Wallets (Read by owner or admin; write strictly admin/server)
+    // 2. Wallets (Read by owner or admin; write strictly admin/server; zero guest access)
     match /wallets/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
       allow list: if isAdmin();
@@ -202,7 +228,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 3. Wallet Transactions (Immutable ledger; read by owner or admin)
+    // 3. Wallet Transactions (Immutable ledger; read by owner or admin; zero guest access)
     match /wallet_transactions/{transactionId} {
       allow get: if isValidId(transactionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
@@ -211,23 +237,23 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 4. Quiz Categories (Public read, admin write)
+    // 4. Quiz Categories (Public active catalog readable by guests & signed-in users; admin write)
     match /quiz_categories/{categoryId} {
-      allow get: if isValidId(categoryId) && isSignedIn();
-      allow list: if isSignedIn();
+      allow get: if isValidId(categoryId) && (existing().active == true || isAdmin());
+      allow list: if resource.data.active == true || isAdmin();
       allow create, update: if isValidId(categoryId) && isAdmin() && isValidQuizCategory(incoming());
       allow delete: if isValidId(categoryId) && isAdmin();
     }
 
-    // 5. Quiz Challenges (Public prompt without answers)
+    // 5. Quiz Challenges (Public active prompts WITHOUT answer keys; readable by guests & signed-in users)
     match /quiz_challenges/{questionId} {
-      allow get: if isValidId(questionId) && isSignedIn();
-      allow list: if isSignedIn();
+      allow get: if isValidId(questionId) && (existing().active == true || isAdmin());
+      allow list: if resource.data.active == true || isAdmin();
       allow create, update: if isValidId(questionId) && isAdmin() && isValidQuizChallenge(incoming());
       allow delete: if isValidId(questionId) && isAdmin();
     }
 
-    // 6. Quiz Questions Secret Answer Keys (Admin & Cloud Functions ONLY)
+    // 6. Quiz Questions Secret Answer Keys (Admin & Cloudflare Workers Service Account ONLY)
     match /quiz_questions/{questionId} {
       allow get: if isValidId(questionId) && isAdmin();
       allow list: if isAdmin();
@@ -235,7 +261,7 @@ service cloud.firestore {
       allow delete: if isValidId(questionId) && isAdmin();
     }
 
-    // 7. Quiz Attempts (Read by owner or admin; write by server/admin)
+    // 7. Quiz Attempts (Read by owner or admin; write by server/admin; zero guest access)
     match /quiz_attempts/{attemptId} {
       allow get: if isValidId(attemptId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
@@ -243,7 +269,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // 8. Daily Check-ins (Read by owner or admin; write by server/admin)
+    // 8. Daily Check-ins (Read by owner or admin; write by server/admin; zero guest access)
     match /daily_checkins/{checkinId} {
       allow get: if isValidId(checkinId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
@@ -251,7 +277,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // 9. Referrals (Read by referrer or admin; write by server/admin)
+    // 9. Referrals (Read by referrer/referred or admin; write by server/admin; zero guest access)
     match /referrals/{referralId} {
       allow get: if isValidId(referralId) && isSignedIn() && (existing().referrerUid == request.auth.uid || existing().referredUid == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.referrerUid == request.auth.uid || isAdmin());
@@ -259,7 +285,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 10. Social Video Submissions (Zero points on submission; owner can create preview_only with 0 views/points)
+    // 10. Social Video Submissions (Zero points & zero views on submission; owner can create preview_only)
     match /social_video_submissions/{submissionId} {
       allow get: if isValidId(submissionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
@@ -270,7 +296,8 @@ service cloud.firestore {
         && incoming().verifiedViews == 0
         && incoming().creditedViews == 0
         && incoming().remainderViews == 0
-        && incoming().pointsEarned == 0
+        && incoming().rewardedMilestones == 0
+        && incoming().pointsEarned_x100 == 0
         && incoming().status == 'preview_only'
         && incoming().verificationMode == 'preview_only'
         && incoming().createdAt == request.time;
@@ -310,10 +337,10 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 14. Gift Cards & Redemptions
+    // 14. Gift Cards & Redemptions (Active gift cards browsable by guests; redemptions strictly owner/admin)
     match /gift_cards/{giftCardId} {
-      allow get: if isValidId(giftCardId) && isSignedIn();
-      allow list: if isSignedIn();
+      allow get: if isValidId(giftCardId) && (existing().active == true || isAdmin());
+      allow list: if resource.data.active == true || isAdmin();
       allow create, update: if isValidId(giftCardId) && isAdmin() && isValidGiftCard(incoming());
       allow delete: if isValidId(giftCardId) && isAdmin();
     }
@@ -325,7 +352,14 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 15. Campaigns, App Settings, Leaderboards
+    // 15. Public Video Campaigns, Reward Campaigns, App Settings, Leaderboards
+    match /video_campaigns/{campaignId} {
+      allow get: if isValidId(campaignId) && (existing().active == true || isAdmin());
+      allow list: if resource.data.active == true || isAdmin();
+      allow create, update: if isValidId(campaignId) && isAdmin() && isValidVideoCampaign(incoming());
+      allow delete: if isValidId(campaignId) && isAdmin();
+    }
+
     match /reward_campaigns/{campaignId} {
       allow get: if isValidId(campaignId) && isSignedIn();
       allow list: if isSignedIn();
@@ -333,24 +367,23 @@ service cloud.firestore {
     }
 
     match /app_settings/{settingId} {
-      allow get: if isValidId(settingId) && isSignedIn();
-      allow list: if isSignedIn();
+      allow get: if isValidId(settingId) && (settingId == 'global' || isAdmin());
+      allow list: if isAdmin();
       allow create, update: if isValidId(settingId) && isAdmin();
       allow delete: if false;
     }
 
+    // Non-PII public leaderboard snapshots
     match /leaderboards/{periodId} {
-      allow get: if isValidId(periodId) && isSignedIn();
-      allow list: if isSignedIn();
+      allow get: if isValidId(periodId) && periodId in ['weekly', 'monthly', 'all_time'];
+      allow list: if resource.data.period in ['weekly', 'monthly', 'all_time'] || isAdmin();
       allow create, update: if isValidId(periodId) && isAdmin();
       allow delete: if false;
     }
 
-    // 16. Admin Users, Audit Logs, Fraud Alerts, Notifications
+    // 16. Multi-Admin Role Assignment Disabled (Single-Owner Admin Only)
     match /admin_users/{uid} {
-      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
-      allow list: if isAdmin();
-      allow create, update, delete: if isValidId(uid) && isAdmin();
+      allow read, write: if false;
     }
 
     match /admin_audit_logs/{logId} {

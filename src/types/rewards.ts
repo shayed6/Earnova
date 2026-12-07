@@ -11,6 +11,7 @@ export interface UserProfile {
   language: Language;
   referralCode: string;
   referredBy?: string;
+  referredByUid?: string;
   status: UserStatus;
   role: 'user';
   isAdmin?: boolean;
@@ -21,24 +22,27 @@ export interface UserProfile {
 
 export interface Wallet {
   uid: string;
-  availablePoints: number;
-  pendingPoints: number;
-  redeemedPoints: number;
-  lifetimeEarnedPoints: number;
-  todayEarnedPoints: number;
+  availablePoints_x100: number;
+  pendingPoints_x100: number;
+  redeemedPoints_x100: number;
+  lifetimeEarnedPoints_x100: number;
+  /** Lifetime non-referral earned points used for the 5,000-point referral qualification threshold. Never decreases on redemption. */
+  qualifyingEarnedPoints_x100: number;
+  todayEarnedPoints_x100: number;
   lastEarnedDate: string;
+  rewardedVideosToday: number;
+  rewardedVideoDate: string;
   updatedAt: string;
 }
 
 export type TransactionType =
-  | 'quiz_reward'
-  | 'ad_reward'
-  | 'daily_checkin'
-  | 'referral_reward'
-  | 'social_video_reward'
-  | 'mobile_recharge'
-  | 'gift_card_redemption'
-  | 'admin_adjustment';
+  | 'QUIZ_REWARD'
+  | 'REWARD_VIDEO'
+  | 'REFERRAL_REWARD'
+  | 'SOCIAL_VIDEO_REWARD'
+  | 'DAILY_CHECKIN'
+  | 'REDEMPTION'
+  | 'ADMIN_ADJUSTMENT';
 
 export type TransactionStatus = 'completed' | 'pending' | 'reversed' | 'failed';
 
@@ -46,13 +50,15 @@ export interface WalletTransaction {
   transactionId: string;
   userId: string;
   type: TransactionType;
-  pointsAmount: number;
+  points_x100: number;
   status: TransactionStatus;
+  source: string;
   referenceId: string;
   idempotencyKey: string;
   description: string;
   descriptionBn?: string;
   createdAt: string;
+  metadata: Record<string, unknown>;
 }
 
 export interface QuizCategory {
@@ -75,7 +81,7 @@ export interface QuizChallenge {
   promptBn: string;
   options: string[];
   optionsBn: string[];
-  points: number;
+  points_x100: number;
   timeLimitSec: number;
   active: boolean;
   /** Only populated in local sandbox mode or admin editor; never exposed in production client reads */
@@ -90,7 +96,7 @@ export interface QuizAttempt {
   questionPrompt: string;
   selectedIndex: number;
   isCorrect: boolean;
-  pointsAwarded: number;
+  pointsAwarded_x100: number;
   durationMs: number;
   createdAt: string;
 }
@@ -100,10 +106,12 @@ export interface DailyCheckin {
   userId: string;
   dhakaDate: string;
   streakCount: number;
-  rewardPoints: number;
+  rewardPoints_x100: number;
   bonusType: 'daily' | 'weekly' | 'monthly';
   createdAt: string;
 }
+
+export type ReferralStatus = 'pending' | 'qualified' | 'rewarded' | 'rejected';
 
 export interface ReferralRecord {
   referralId: string;
@@ -112,11 +120,14 @@ export interface ReferralRecord {
   referredEmailMasked: string;
   referredName: string;
   referralCode: string;
-  status: 'pending' | 'qualified' | 'rejected';
-  rewardPoints: number;
+  status: ReferralStatus;
+  qualifyingPoints_x100: number;
+  qualificationThreshold_x100: number;
+  rewardPoints_x100: number;
   qualificationReason: string;
   createdAt: string;
   qualifiedAt?: string;
+  rewardedAt?: string;
 }
 
 export type SocialPlatform = 'youtube' | 'facebook' | 'tiktok' | 'instagram';
@@ -134,20 +145,43 @@ export interface SocialVideoSubmission {
   verifiedViews: number;
   creditedViews: number;
   remainderViews: number;
-  pointsEarned: number;
+  rewardedMilestones: number;
+  pointsEarned_x100: number;
+  providerReference?: string;
   lastSyncedAt?: string;
   createdAt: string;
+}
+
+export interface SocialViewSnapshot {
+  snapshotId: string;
+  submissionId: string;
+  videoId: string;
+  platform: SocialPlatform;
+  userId: string;
+  previouslyProcessedViews: number;
+  newlyVerifiedViews: number;
+  rewardedMilestones: number;
+  remainingViews: number;
+  pointsAwarded_x100: number;
+  providerReference: string;
+  verifiedAt: string;
 }
 
 export interface SocialRewardRecord {
   rewardId: string;
   submissionId: string;
+  videoId: string;
   userId: string;
   platform: SocialPlatform;
+  previouslyProcessedViews: number;
+  newlyVerifiedViews: number;
+  rewardedMilestones: number;
+  remainingViews: number;
   viewsCredited: number;
-  pointsAwarded: number;
+  pointsAwarded_x100: number;
   transactionId: string;
-  createdAt: string;
+  providerReference: string;
+  verifiedAt: string;
 }
 
 export interface AdRewardRecord {
@@ -155,7 +189,10 @@ export interface AdRewardRecord {
   userId: string;
   provider: string;
   placementId: string;
-  rewardPoints: number;
+  providerTransactionId: string;
+  idempotencyKey: string;
+  dhakaDate: string;
+  rewardPoints_x100: number;
   status: 'verified' | 'rejected';
   transactionId?: string;
   createdAt: string;
@@ -169,7 +206,7 @@ export interface RechargeRequest {
   operator: TelecomOperator;
   phoneNumber: string;
   amountBdt: number;
-  pointsRequired: number;
+  pointsRequired_x100: number;
   status: 'pending' | 'processing' | 'completed' | 'rejected';
   providerReference?: string;
   adminNote?: string;
@@ -185,7 +222,7 @@ export interface GiftCardProduct {
   title: string;
   titleBn: string;
   valueLabel: string;
-  pointsRequired: number;
+  pointsRequired_x100: number;
   stockCount: number;
   imageKey: 'google_play' | 'amazon' | 'steam' | 'other';
   active: boolean;
@@ -198,7 +235,7 @@ export interface GiftCardRedemption {
   giftCardId: string;
   title: string;
   valueLabel: string;
-  pointsRequired: number;
+  pointsRequired_x100: number;
   status: 'pending' | 'fulfilled' | 'rejected';
   deliveryReference?: string;
   createdAt: string;
@@ -209,8 +246,8 @@ export interface RewardCampaign {
   id: string;
   title: string;
   type: 'quiz' | 'ads' | 'checkin' | 'referral' | 'social';
-  totalBudgetPoints: number;
-  issuedPoints: number;
+  totalBudgetPoints_x100: number;
+  issuedPoints_x100: number;
   active: boolean;
 }
 
@@ -223,25 +260,37 @@ export interface SocialPlatformConfig {
   policySummary: string;
 }
 
+export interface CampaignToggles {
+  quiz: boolean;
+  ads: boolean;
+  checkin: boolean;
+  referral: boolean;
+  social: boolean;
+}
+
 export interface AppSettings {
   conversionRateBdtPer100Pts: number;
-  minRedemptionPoints: number;
-  maxDailyRedemptionPoints: number;
-  dailyEarnCapPoints: number;
+  minRedemptionPoints_x100: number;
+  maxDailyRedemptionPoints_x100: number;
+  dailyEarnCapPoints_x100: number;
   dailyQuizLimit: number;
+  quizPointsPerCorrect_x100: number;
   dailyAdLimit: number;
-  adPointsPerCompletion: number;
+  adPointsPerCompletion_x100: number;
+  adDailyMaxPoints_x100: number;
   adProviderConfigured: boolean;
   adProviderName: string;
   rechargeProviderConfigured: boolean;
   rechargeProviderName: string;
-  checkinDailyPoints: number;
-  checkinWeeklyBonus: number;
-  checkinMonthlyBonus: number;
-  referralRewardPoints: number;
+  checkinDailyPoints_x100: number;
+  checkinWeeklyBonus_x100: number;
+  checkinMonthlyBonus_x100: number;
+  referralRewardPoints_x100: number;
+  referralQualificationThreshold_x100: number;
   referralQualificationRule: string;
-  socialPointsPer500Views: number;
+  socialPointsPer500Views_x100: number;
   socialPlatforms: SocialPlatformConfig[];
+  campaignToggles: CampaignToggles;
   updatedAt: string;
 }
 
@@ -272,7 +321,7 @@ export interface LeaderboardEntry {
   uid: string;
   displayName: string;
   country: string;
-  points: number;
+  points_x100: number;
   quizzesWon: number;
 }
 
@@ -284,4 +333,53 @@ export interface AdminAuditLog {
   targetPath: string;
   summary: string;
   createdAt: string;
+}
+
+export interface PublicVideoCampaign {
+  id: string;
+  title: string;
+  titleBn: string;
+  platform: 'youtube';
+  originalUrl: string;
+  videoId: string;
+  creatorName: string;
+  category: string;
+  categoryBn: string;
+  durationLabel: string;
+  active: boolean;
+  createdAt: string;
+}
+
+export interface GuestQuizAnswerRecord {
+  questionId: string;
+  prompt: string;
+  promptBn: string;
+  selectedIndex: number;
+  correctIndex: number;
+  options: string[];
+  optionsBn: string[];
+  isCorrect: boolean;
+  durationMs: number;
+  answeredAt: string;
+}
+
+export interface GuestQuizSession {
+  totalPlayed: number;
+  correctCount: number;
+  records: GuestQuizAnswerRecord[];
+  updatedAt: string;
+}
+
+export interface AdStatusSummary {
+  completedToday: number;
+  remainingToday: number;
+  pointsEarnedToday_x100: number;
+  dailyLimit: number;
+  dailyMaxPoints_x100: number;
+  rewardPerAd_x100: number;
+  dhakaDate: string;
+  resetTimezone: 'Asia/Dhaka';
+  providerConfigured: boolean;
+  providerName: string;
+  campaignEnabled?: boolean;
 }

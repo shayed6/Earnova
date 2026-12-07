@@ -13,6 +13,7 @@
         "language": { "type": "string", "enum": ["en", "bn"] },
         "referralCode": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^[A-Z0-9]+$" },
         "referredBy": { "type": "string", "minLength": 0, "maxLength": 24 },
+        "referredByUid": { "type": "string", "minLength": 0, "maxLength": 128 },
         "status": { "type": "string", "enum": ["active", "suspended", "flagged"] },
         "role": { "type": "string", "enum": ["user"] },
         "emailVerified": { "type": "boolean" },
@@ -23,36 +24,41 @@
     },
     "Wallet": {
       "title": "Wallet",
-      "description": "Server-controlled user point wallet balances.",
+      "description": "Server-controlled user point wallet balances stored in integer hundredths (points_x100).",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "availablePoints": { "type": "integer" },
-        "pendingPoints": { "type": "integer" },
-        "redeemedPoints": { "type": "integer" },
-        "lifetimeEarnedPoints": { "type": "integer" },
-        "todayEarnedPoints": { "type": "integer" },
+        "availablePoints_x100": { "type": "integer" },
+        "pendingPoints_x100": { "type": "integer" },
+        "redeemedPoints_x100": { "type": "integer" },
+        "lifetimeEarnedPoints_x100": { "type": "integer" },
+        "qualifyingEarnedPoints_x100": { "type": "integer" },
+        "todayEarnedPoints_x100": { "type": "integer" },
         "lastEarnedDate": { "type": "string", "maxLength": 16 },
+        "rewardedVideosToday": { "type": "integer" },
+        "rewardedVideoDate": { "type": "string", "maxLength": 16 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["uid", "availablePoints", "pendingPoints", "redeemedPoints", "lifetimeEarnedPoints", "todayEarnedPoints", "updatedAt"]
+      "required": ["uid", "availablePoints_x100", "pendingPoints_x100", "redeemedPoints_x100", "lifetimeEarnedPoints_x100", "qualifyingEarnedPoints_x100", "todayEarnedPoints_x100", "updatedAt"]
     },
     "WalletTransaction": {
       "title": "WalletTransaction",
-      "description": "Immutable ledger entry for every point credit or debit.",
+      "description": "Immutable ledger entry for every point credit or debit stored in integer hundredths (points_x100).",
       "type": "object",
       "properties": {
         "transactionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "type": { "type": "string", "enum": ["quiz_reward", "ad_reward", "daily_checkin", "referral_reward", "social_video_reward", "mobile_recharge", "gift_card_redemption", "admin_adjustment"] },
-        "pointsAmount": { "type": "integer" },
+        "type": { "type": "string", "enum": ["QUIZ_REWARD", "REWARD_VIDEO", "REFERRAL_REWARD", "SOCIAL_VIDEO_REWARD", "DAILY_CHECKIN", "REDEMPTION", "ADMIN_ADJUSTMENT"] },
+        "points_x100": { "type": "integer" },
         "status": { "type": "string", "enum": ["completed", "pending", "reversed", "failed"] },
+        "source": { "type": "string", "maxLength": 64 },
         "referenceId": { "type": "string", "maxLength": 128 },
         "idempotencyKey": { "type": "string", "maxLength": 128 },
         "description": { "type": "string", "maxLength": 240 },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "createdAt": { "type": "string", "format": "date-time" },
+        "metadata": { "type": "object" }
       },
-      "required": ["transactionId", "userId", "type", "pointsAmount", "status", "referenceId", "idempotencyKey", "description", "createdAt"]
+      "required": ["transactionId", "userId", "type", "points_x100", "status", "source", "referenceId", "idempotencyKey", "description", "createdAt", "metadata"]
     },
     "QuizCategory": {
       "title": "QuizCategory",
@@ -80,22 +86,22 @@
         "promptBn": { "type": "string", "maxLength": 320 },
         "options": { "type": "array" },
         "optionsBn": { "type": "array" },
-        "points": { "type": "integer" },
+        "points_x100": { "type": "integer" },
         "timeLimitSec": { "type": "integer" },
         "active": { "type": "boolean" }
       },
-      "required": ["id", "categoryId", "difficulty", "prompt", "options", "points", "timeLimitSec", "active"]
+      "required": ["id", "categoryId", "difficulty", "prompt", "options", "points_x100", "timeLimitSec", "active"]
     },
     "QuizQuestionSecret": {
       "title": "QuizQuestionSecret",
-      "description": "Admin and Cloud Functions only quiz answer key.",
+      "description": "Admin and Cloudflare Workers only quiz answer key.",
       "type": "object",
       "properties": {
         "questionId": { "type": "string", "maxLength": 64 },
         "correctIndex": { "type": "integer" },
-        "points": { "type": "integer" }
+        "points_x100": { "type": "integer" }
       },
-      "required": ["questionId", "correctIndex", "points"]
+      "required": ["questionId", "correctIndex", "points_x100"]
     },
     "QuizAttempt": {
       "title": "QuizAttempt",
@@ -108,10 +114,10 @@
         "questionId": { "type": "string", "maxLength": 64 },
         "selectedIndex": { "type": "integer" },
         "isCorrect": { "type": "boolean" },
-        "pointsAwarded": { "type": "integer" },
+        "pointsAwarded_x100": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["attemptId", "userId", "categoryId", "questionId", "selectedIndex", "isCorrect", "pointsAwarded", "createdAt"]
+      "required": ["attemptId", "userId", "categoryId", "questionId", "selectedIndex", "isCorrect", "pointsAwarded_x100", "createdAt"]
     },
     "DailyCheckin": {
       "title": "DailyCheckin",
@@ -122,30 +128,32 @@
         "userId": { "type": "string", "maxLength": 128 },
         "dhakaDate": { "type": "string", "maxLength": 16 },
         "streakCount": { "type": "integer" },
-        "rewardPoints": { "type": "integer" },
+        "rewardPoints_x100": { "type": "integer" },
         "bonusType": { "type": "string", "enum": ["daily", "weekly", "monthly"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["checkinId", "userId", "dhakaDate", "streakCount", "rewardPoints", "bonusType", "createdAt"]
+      "required": ["checkinId", "userId", "dhakaDate", "streakCount", "rewardPoints_x100", "bonusType", "createdAt"]
     },
     "Referral": {
       "title": "Referral",
-      "description": "Referral tracking and qualification record.",
+      "description": "Referral tracking and qualification record (5,000 qualifying points -> 500 bonus).",
       "type": "object",
       "properties": {
         "referralId": { "type": "string", "maxLength": 128 },
         "referrerUid": { "type": "string", "maxLength": 128 },
         "referredUid": { "type": "string", "maxLength": 128 },
         "referralCode": { "type": "string", "maxLength": 24 },
-        "status": { "type": "string", "enum": ["pending", "qualified", "rejected"] },
-        "rewardPoints": { "type": "integer" },
+        "status": { "type": "string", "enum": ["pending", "qualified", "rewarded", "rejected"] },
+        "qualifyingPoints_x100": { "type": "integer" },
+        "qualificationThreshold_x100": { "type": "integer" },
+        "rewardPoints_x100": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["referralId", "referrerUid", "referredUid", "referralCode", "status", "rewardPoints", "createdAt"]
+      "required": ["referralId", "referrerUid", "referredUid", "referralCode", "status", "qualifyingPoints_x100", "qualificationThreshold_x100", "rewardPoints_x100", "createdAt"]
     },
     "SocialVideoSubmission": {
       "title": "SocialVideoSubmission",
-      "description": "External public social video URL submission with embed metadata and verified view tracking.",
+      "description": "External public social video URL submission with embed metadata and cumulative view ledger.",
       "type": "object",
       "properties": {
         "submissionId": { "type": "string", "maxLength": 128 },
@@ -160,53 +168,72 @@
         "verifiedViews": { "type": "integer" },
         "creditedViews": { "type": "integer" },
         "remainderViews": { "type": "integer" },
-        "pointsEarned": { "type": "integer" },
+        "rewardedMilestones": { "type": "integer" },
+        "pointsEarned_x100": { "type": "integer" },
+        "providerReference": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["submissionId", "userId", "platform", "originalUrl", "videoId", "verificationMode", "status", "verifiedViews", "creditedViews", "remainderViews", "pointsEarned", "createdAt"]
+      "required": ["submissionId", "userId", "platform", "originalUrl", "videoId", "verificationMode", "status", "verifiedViews", "creditedViews", "remainderViews", "rewardedMilestones", "pointsEarned_x100", "createdAt"]
     },
     "SocialViewSnapshot": {
       "title": "SocialViewSnapshot",
-      "description": "Audit trail of verified view count polls.",
+      "description": "Audit trail of verified view count polls and remainder accounting.",
       "type": "object",
       "properties": {
         "snapshotId": { "type": "string", "maxLength": 128 },
         "submissionId": { "type": "string", "maxLength": 128 },
+        "videoId": { "type": "string", "maxLength": 128 },
         "userId": { "type": "string", "maxLength": 128 },
         "platform": { "type": "string", "enum": ["youtube", "facebook", "tiktok", "instagram"] },
-        "viewCount": { "type": "integer" },
-        "capturedAt": { "type": "string", "format": "date-time" }
+        "previouslyProcessedViews": { "type": "integer" },
+        "newlyVerifiedViews": { "type": "integer" },
+        "rewardedMilestones": { "type": "integer" },
+        "remainingViews": { "type": "integer" },
+        "pointsAwarded_x100": { "type": "integer" },
+        "providerReference": { "type": "string", "maxLength": 128 },
+        "verifiedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["snapshotId", "submissionId", "userId", "platform", "viewCount", "capturedAt"]
+      "required": ["snapshotId", "submissionId", "videoId", "userId", "platform", "previouslyProcessedViews", "newlyVerifiedViews", "rewardedMilestones", "remainingViews", "pointsAwarded_x100", "providerReference", "verifiedAt"]
     },
     "SocialRewardRecord": {
       "title": "SocialRewardRecord",
-      "description": "Record of 500-view threshold payouts.",
+      "description": "Record of 500-view threshold payouts (30 points per 500 verified views).",
       "type": "object",
       "properties": {
         "rewardId": { "type": "string", "maxLength": 128 },
         "submissionId": { "type": "string", "maxLength": 128 },
+        "videoId": { "type": "string", "maxLength": 128 },
         "userId": { "type": "string", "maxLength": 128 },
+        "platform": { "type": "string", "enum": ["youtube", "facebook", "tiktok", "instagram"] },
+        "previouslyProcessedViews": { "type": "integer" },
+        "newlyVerifiedViews": { "type": "integer" },
+        "rewardedMilestones": { "type": "integer" },
+        "remainingViews": { "type": "integer" },
         "viewsCredited": { "type": "integer" },
-        "pointsAwarded": { "type": "integer" },
+        "pointsAwarded_x100": { "type": "integer" },
         "transactionId": { "type": "string", "maxLength": 128 },
-        "createdAt": { "type": "string", "format": "date-time" }
+        "providerReference": { "type": "string", "maxLength": 128 },
+        "verifiedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["rewardId", "submissionId", "userId", "viewsCredited", "pointsAwarded", "transactionId", "createdAt"]
+      "required": ["rewardId", "submissionId", "videoId", "userId", "platform", "rewardedMilestones", "remainingViews", "viewsCredited", "pointsAwarded_x100", "transactionId", "providerReference", "verifiedAt"]
     },
     "AdRewardRecord": {
       "title": "AdRewardRecord",
-      "description": "Server-verified rewarded video ad completion record.",
+      "description": "Server-verified rewarded video ad SSV completion record (5 pts/video, max 5/day Asia/Dhaka).",
       "type": "object",
       "properties": {
         "recordId": { "type": "string", "maxLength": 128 },
         "userId": { "type": "string", "maxLength": 128 },
         "provider": { "type": "string", "maxLength": 64 },
-        "rewardPoints": { "type": "integer" },
+        "placementId": { "type": "string", "maxLength": 64 },
+        "providerTransactionId": { "type": "string", "maxLength": 128 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "dhakaDate": { "type": "string", "maxLength": 16 },
+        "rewardPoints_x100": { "type": "integer" },
         "status": { "type": "string", "enum": ["verified", "rejected"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["recordId", "userId", "provider", "rewardPoints", "status", "createdAt"]
+      "required": ["recordId", "userId", "provider", "providerTransactionId", "idempotencyKey", "dhakaDate", "rewardPoints_x100", "status", "createdAt"]
     },
     "RechargeRequest": {
       "title": "RechargeRequest",
@@ -218,11 +245,11 @@
         "operator": { "type": "string", "enum": ["Grameenphone", "Robi", "Banglalink", "Airtel", "Teletalk"] },
         "phoneNumber": { "type": "string", "minLength": 11, "maxLength": 14, "pattern": "^(\\+?88)?01[3-9][0-9]{8}$" },
         "amountBdt": { "type": "integer" },
-        "pointsRequired": { "type": "integer" },
+        "pointsRequired_x100": { "type": "integer" },
         "status": { "type": "string", "enum": ["pending", "processing", "completed", "rejected"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["requestId", "userId", "operator", "phoneNumber", "amountBdt", "pointsRequired", "status", "createdAt"]
+      "required": ["requestId", "userId", "operator", "phoneNumber", "amountBdt", "pointsRequired_x100", "status", "createdAt"]
     },
     "GiftCard": {
       "title": "GiftCard",
@@ -234,11 +261,11 @@
         "title": { "type": "string", "maxLength": 100 },
         "titleBn": { "type": "string", "maxLength": 100 },
         "valueLabel": { "type": "string", "maxLength": 32 },
-        "pointsRequired": { "type": "integer" },
+        "pointsRequired_x100": { "type": "integer" },
         "stockCount": { "type": "integer" },
         "active": { "type": "boolean" }
       },
-      "required": ["id", "category", "title", "valueLabel", "pointsRequired", "stockCount", "active"]
+      "required": ["id", "category", "title", "valueLabel", "pointsRequired_x100", "stockCount", "active"]
     },
     "GiftCardRedemption": {
       "title": "GiftCardRedemption",
@@ -249,11 +276,11 @@
         "userId": { "type": "string", "maxLength": 128 },
         "giftCardId": { "type": "string", "maxLength": 64 },
         "title": { "type": "string", "maxLength": 100 },
-        "pointsRequired": { "type": "integer" },
+        "pointsRequired_x100": { "type": "integer" },
         "status": { "type": "string", "enum": ["pending", "fulfilled", "rejected"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["redemptionId", "userId", "giftCardId", "title", "pointsRequired", "status", "createdAt"]
+      "required": ["redemptionId", "userId", "giftCardId", "title", "pointsRequired_x100", "status", "createdAt"]
     },
     "RewardCampaign": {
       "title": "RewardCampaign",
@@ -263,11 +290,11 @@
         "id": { "type": "string", "maxLength": 64 },
         "title": { "type": "string", "maxLength": 120 },
         "type": { "type": "string", "maxLength": 48 },
-        "totalBudgetPoints": { "type": "integer" },
-        "issuedPoints": { "type": "integer" },
+        "totalBudgetPoints_x100": { "type": "integer" },
+        "issuedPoints_x100": { "type": "integer" },
         "active": { "type": "boolean" }
       },
-      "required": ["id", "title", "type", "totalBudgetPoints", "issuedPoints", "active"]
+      "required": ["id", "title", "type", "totalBudgetPoints_x100", "issuedPoints_x100", "active"]
     },
     "AppSettings": {
       "title": "AppSettings",
@@ -275,17 +302,20 @@
       "type": "object",
       "properties": {
         "conversionRateBdtPer100Pts": { "type": "number" },
-        "minRedemptionPoints": { "type": "integer" },
-        "maxDailyRedemptionPoints": { "type": "integer" },
-        "dailyEarnCapPoints": { "type": "integer" },
+        "minRedemptionPoints_x100": { "type": "integer" },
+        "maxDailyRedemptionPoints_x100": { "type": "integer" },
+        "dailyEarnCapPoints_x100": { "type": "integer" },
         "dailyQuizLimit": { "type": "integer" },
+        "quizPointsPerCorrect_x100": { "type": "integer" },
         "dailyAdLimit": { "type": "integer" },
-        "adPointsPerCompletion": { "type": "integer" },
-        "referralRewardPoints": { "type": "integer" },
-        "socialPointsPer500Views": { "type": "integer" },
+        "adPointsPerCompletion_x100": { "type": "integer" },
+        "adDailyMaxPoints_x100": { "type": "integer" },
+        "referralRewardPoints_x100": { "type": "integer" },
+        "referralQualificationThreshold_x100": { "type": "integer" },
+        "socialPointsPer500Views_x100": { "type": "integer" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["conversionRateBdtPer100Pts", "minRedemptionPoints", "maxDailyRedemptionPoints", "dailyEarnCapPoints", "dailyQuizLimit", "dailyAdLimit", "adPointsPerCompletion", "referralRewardPoints", "socialPointsPer500Views"]
+      "required": ["conversionRateBdtPer100Pts", "minRedemptionPoints_x100", "maxDailyRedemptionPoints_x100", "dailyEarnCapPoints_x100", "dailyQuizLimit", "quizPointsPerCorrect_x100", "dailyAdLimit", "adPointsPerCompletion_x100", "referralRewardPoints_x100", "referralQualificationThreshold_x100", "socialPointsPer500Views_x100"]
     },
     "AdminUser": {
       "title": "AdminUser",
@@ -338,12 +368,31 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["period", "entries", "updatedAt"]
+    },
+    "VideoCampaign": {
+      "title": "VideoCampaign",
+      "description": "Public curated video content viewable by guests and registered users.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 160 },
+        "titleBn": { "type": "string", "maxLength": 160 },
+        "platform": { "type": "string", "enum": ["youtube"] },
+        "originalUrl": { "type": "string", "maxLength": 512 },
+        "videoId": { "type": "string", "maxLength": 64 },
+        "creatorName": { "type": "string", "maxLength": 100 },
+        "category": { "type": "string", "maxLength": 64 },
+        "durationLabel": { "type": "string", "maxLength": 24 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "platform", "originalUrl", "videoId", "creatorName", "active", "createdAt"]
     }
   },
   "firestore": {
     "/users/{uid}": { "schema": { "$ref": "#/entities/User" }, "description": "Private user profiles isolated to owner and admin." },
-    "/wallets/{uid}": { "schema": { "$ref": "#/entities/Wallet" }, "description": "Server-managed user point wallets." },
-    "/wallet_transactions/{transactionId}": { "schema": { "$ref": "#/entities/WalletTransaction" }, "description": "Immutable wallet transaction ledger." },
+    "/wallets/{uid}": { "schema": { "$ref": "#/entities/Wallet" }, "description": "Server-managed user point wallets (points_x100)." },
+    "/wallet_transactions/{transactionId}": { "schema": { "$ref": "#/entities/WalletTransaction" }, "description": "Immutable wallet transaction ledger (points_x100)." },
     "/quiz_categories/{categoryId}": { "schema": { "$ref": "#/entities/QuizCategory" }, "description": "Public active quiz categories." },
     "/quiz_challenges/{questionId}": { "schema": { "$ref": "#/entities/QuizChallenge" }, "description": "Public quiz questions without answer keys." },
     "/quiz_questions/{questionId}": { "schema": { "$ref": "#/entities/QuizQuestionSecret" }, "description": "Admin and server-only quiz answer keys." },
@@ -358,6 +407,7 @@
     "/gift_cards/{giftCardId}": { "schema": { "$ref": "#/entities/GiftCard" }, "description": "Gift card store catalog." },
     "/gift_card_redemptions/{redemptionId}": { "schema": { "$ref": "#/entities/GiftCardRedemption" }, "description": "Gift card redemption orders." },
     "/reward_campaigns/{campaignId}": { "schema": { "$ref": "#/entities/RewardCampaign" }, "description": "Budget-capped reward campaigns." },
+    "/video_campaigns/{campaignId}": { "schema": { "$ref": "#/entities/VideoCampaign" }, "description": "Publicly browsable video campaigns for guests and registered users." },
     "/app_settings/{settingId}": { "schema": { "$ref": "#/entities/AppSettings" }, "description": "Admin-configurable economy and provider settings." },
     "/admin_users/{uid}": { "schema": { "$ref": "#/entities/AdminUser" }, "description": "Admin role registry." },
     "/fraud_alerts/{alertId}": { "schema": { "$ref": "#/entities/FraudAlert" }, "description": "Admin fraud monitoring alerts." },

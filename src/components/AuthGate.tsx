@@ -1,26 +1,45 @@
-import React, { useState } from 'react';
-import { ArrowRight, Globe, Lock, Mail, ShieldCheck, User as UserIcon } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { ArrowLeft, ArrowRight, Globe, Lock, Mail, ShieldCheck, User as UserIcon } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useRewards } from '../context/RewardsContext';
 import { HERO_CRYSTAL_URL } from '../data/mockSandbox';
 
 export const AuthGate: React.FC = () => {
   const { language, toggleLanguage, t } = useLanguage();
+  const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const {
+    permissions,
     signInWithGoogle,
     loginWithEmail,
     registerWithEmail,
     sendResetPassword,
     enterSandbox,
+    consumeRedirectPath,
     busyAction,
   } = useRewards();
 
-  const [tab, setTab] = useState<'login' | 'register' | 'forgot'>('login');
+  const initialTab =
+    searchParams.get('tab') === 'register'
+      ? 'register'
+      : searchParams.get('tab') === 'forgot'
+        ? 'forgot'
+        : 'login';
+
+  const [tab, setTab] = useState<'login' | 'register' | 'forgot'>(initialTab);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [referralCode, setReferralCode] = useState('');
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  useEffect(() => {
+    if (permissions.isRegistered) {
+      const target = consumeRedirectPath() || '/dashboard';
+      navigate(target, { replace: true });
+    }
+  }, [permissions.isRegistered, consumeRedirectPath, navigate]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -50,11 +69,16 @@ export const AuthGate: React.FC = () => {
   return (
     <div className="min-h-screen bg-[#F4F7FC] flex flex-col">
       {/* Top Bar */}
-      <header className="w-full max-w-7xl mx-auto px-6 py-4 flex items-center justify-between gap-8">
-        <span className="text-xl font-bold tracking-tight text-[#0B1F45] whitespace-nowrap shrink-0">
+      <header className="w-full max-w-7xl mx-auto px-6 py-4 flex items-center justify-between gap-4">
+        <button
+          type="button"
+          onClick={() => navigate('/')}
+          className="text-xl font-bold tracking-tight text-[#0B1F45] whitespace-nowrap shrink-0 inline-flex items-center gap-2"
+        >
+          <ArrowLeft className="w-4 h-4 text-[#174EA6]" />
           {t.brandName}
-        </span>
-        <div className="flex items-center gap-4 shrink-0">
+        </button>
+        <div className="flex items-center gap-3 shrink-0">
           <button
             type="button"
             onClick={toggleLanguage}
@@ -65,10 +89,10 @@ export const AuthGate: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => enterSandbox(true)}
+            onClick={() => navigate('/')}
             className="min-h-[40px] px-4 py-2 rounded-xl text-xs font-semibold text-[#174EA6] bg-[#EAF1FC] hover:bg-[#dbe8fb] transition-colors whitespace-nowrap shrink-0"
           >
-            {t.auth.exploreSandbox}
+            {t.common.continueAsGuest}
           </button>
         </div>
       </header>
@@ -79,7 +103,7 @@ export const AuthGate: React.FC = () => {
         <section className="lg:col-span-7 flex flex-col justify-between glossy-navy-card rounded-3xl p-8 md:p-10 text-white overflow-hidden relative">
           <div className="relative z-10">
             <p className="text-xs font-medium text-[#EAF1FC]/80 mb-3">
-              {t.tagline} · Bangladesh &amp; Global
+              {t.brandName} · {t.tagline} · Bangladesh &amp; Global
             </p>
             <h1 className="text-3xl md:text-4xl font-bold tracking-tight leading-tight max-w-xl mb-4 [text-wrap:balance]">
               {t.auth.welcomeTitle}
@@ -107,7 +131,7 @@ export const AuthGate: React.FC = () => {
           <div className="relative rounded-2xl overflow-hidden border border-white/15 bg-white/5 h-56 md:h-64">
             <img
               src={HERO_CRYSTAL_URL}
-              alt="CrestPoints crystal emblem"
+              alt="Rewardly crystal emblem"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
             />
@@ -122,7 +146,6 @@ export const AuthGate: React.FC = () => {
 
         {/* Right: Auth Card */}
         <section className="lg:col-span-5 glass-surface rounded-3xl p-7 md:p-9 flex flex-col justify-center">
-          {/* Segmented Control */}
           <div className="grid grid-cols-3 gap-1 p-1 bg-[#EAF1FC] rounded-xl mb-6">
             <button
               type="button"
@@ -240,7 +263,7 @@ export const AuthGate: React.FC = () => {
                   type="text"
                   value={referralCode}
                   onChange={(e) => setReferralCode(e.target.value.toUpperCase())}
-                  placeholder="CREST8842"
+                  placeholder="RW8842"
                   className="w-full h-11 px-4 rounded-xl bg-white border border-[#174EA6]/15 text-sm font-mono uppercase text-[#0B1F45] focus:outline-none focus:border-[#2878F0]"
                 />
               </div>
@@ -279,10 +302,18 @@ export const AuthGate: React.FC = () => {
 
             <button
               type="button"
-              onClick={() => enterSandbox(true)}
+              onClick={() => enterSandbox(false)}
               className="w-full h-11 rounded-xl bg-[#EAF1FC] hover:bg-[#dce8fb] text-sm font-semibold text-[#174EA6] inline-flex items-center justify-center gap-2 transition-colors"
             >
               {t.auth.exploreSandbox}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('/')}
+              className="w-full h-10 rounded-xl text-xs font-semibold text-[#0B1F45]/65 hover:bg-[#F4F7FC]"
+            >
+              {t.common.continueAsGuest}
             </button>
           </div>
         </section>

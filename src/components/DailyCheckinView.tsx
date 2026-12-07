@@ -3,6 +3,7 @@ import { CalendarCheck2, CheckCircle2, Flame } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useRewards } from '../context/RewardsContext';
 import { getDhakaDateString } from '../data/mockSandbox';
+import { formatPointsX100 } from '../utils/points';
 
 export const DailyCheckinView: React.FC = () => {
   const { t } = useLanguage();
@@ -95,9 +96,9 @@ export const DailyCheckinView: React.FC = () => {
         {[1, 2, 3, 4, 5, 6, 7].map((day) => {
           const completed = day <= (currentStreak % 7 || (currentStreak > 0 ? 7 : 0));
           const isWeekly = day === 7;
-          const pts = isWeekly
-            ? settings.checkinDailyPoints + settings.checkinWeeklyBonus
-            : settings.checkinDailyPoints;
+          const pts_x100 = isWeekly
+            ? settings.checkinDailyPoints_x100 + settings.checkinWeeklyBonus_x100
+            : settings.checkinDailyPoints_x100;
           return (
             <div
               key={day}
@@ -109,7 +110,7 @@ export const DailyCheckinView: React.FC = () => {
             >
               <div className="text-xs font-semibold mb-1">Day {day}</div>
               <div className="text-base font-bold font-mono tabular-nums text-[#174EA6]">
-                +{pts}
+                +{formatPointsX100(pts_x100)}
               </div>
               <div className="text-[11px] text-[#0B1F45]/55 mt-1">
                 {completed ? 'Claimed' : isWeekly ? 'Weekly Bonus' : 'Daily'}
@@ -124,19 +125,19 @@ export const DailyCheckinView: React.FC = () => {
         <div className="glass-surface rounded-2xl p-5">
           <div className="text-xs text-[#0B1F45]/60 mb-1">{t.checkin.dailyReward}</div>
           <div className="text-xl font-bold text-[#0B1F45] tabular-nums">
-            +{settings.checkinDailyPoints} {t.common.pts}
+            +{formatPointsX100(settings.checkinDailyPoints_x100)} {t.common.pts}
           </div>
         </div>
         <div className="glass-surface rounded-2xl p-5">
           <div className="text-xs text-[#0B1F45]/60 mb-1">{t.checkin.weeklyBonus}</div>
           <div className="text-xl font-bold text-[#174EA6] tabular-nums">
-            +{settings.checkinWeeklyBonus} {t.common.pts}
+            +{formatPointsX100(settings.checkinWeeklyBonus_x100)} {t.common.pts}
           </div>
         </div>
         <div className="glass-surface rounded-2xl p-5">
           <div className="text-xs text-[#0B1F45]/60 mb-1">{t.checkin.monthlyBonus}</div>
           <div className="text-xl font-bold text-[#16A36A] tabular-nums">
-            +{settings.checkinMonthlyBonus} {t.common.pts}
+            +{formatPointsX100(settings.checkinMonthlyBonus_x100)} {t.common.pts}
           </div>
         </div>
       </div>
@@ -159,7 +160,7 @@ export const DailyCheckinView: React.FC = () => {
                   <div className="text-[#0B1F45]/55 capitalize">{c.bonusType} reward</div>
                 </div>
                 <span className="font-mono font-bold text-[#16A36A] tabular-nums">
-                  +{c.rewardPoints} {t.common.pts}
+                  +{formatPointsX100(c.rewardPoints_x100)} {t.common.pts}
                 </span>
               </div>
             ))}

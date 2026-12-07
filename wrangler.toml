@@ -28,6 +28,7 @@ FIRESTORE_DATABASE_ID = "ai-studio-20cc26bf-c85e-498e-a146-465915c36306"
 crons = ["0 */6 * * *"]
 
 # Required Cloudflare Secrets (configure via `wrangler secret put <NAME>`):
+# - ADMIN_EMAIL
 # - FIREBASE_SA_CLIENT_EMAIL
 # - FIREBASE_SA_PRIVATE_KEY
 # - TURNSTILE_SECRET_KEY (optional)

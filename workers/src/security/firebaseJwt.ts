@@ -12,6 +12,7 @@ export interface VerifiedFirebaseToken {
   picture?: string;
   iat: number;
   exp: number;
+  authTime?: number;
 }
 
 interface GoogleJwk {
@@ -147,5 +148,6 @@ export async function verifyFirebaseIdToken(
     picture: payload.picture,
     iat: payload.iat,
     exp: payload.exp,
+    authTime: typeof payload.auth_time === 'number' ? payload.auth_time : payload.iat,
   };
 }

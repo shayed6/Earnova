@@ -59,7 +59,7 @@ export function parseSocialVideoUrl(rawUrl: string): ParsedSocialVideo {
       platform: 'youtube',
       videoId,
       canonicalUrl: `https://www.youtube.com/watch?v=${videoId}`,
-      embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}`,
+      embedUrl: `https://www.youtube-nocookie.com/embed/${videoId}?rel=0&playsinline=1`,
       embedSupported: true,
     };
   }
@@ -150,20 +150,20 @@ export function parseSocialVideoUrl(rawUrl: string): ParsedSocialVideo {
 }
 
 /**
- * Exact 500 views = 30 points formula with cumulative carry-forward remainder.
+ * Exact 500 views = 30 points (3000 in points_x100) formula with cumulative carry-forward remainder.
  * Never double-credits previously credited views and guards against regression.
  */
 export function calculateSocialViewRewards(
   verifiedViews: number,
   previouslyCreditedViews: number,
-  pointsPer500Views = 30
+  pointsPer500Views_x100 = 3000
 ) {
   if (verifiedViews < previouslyCreditedViews) {
     return {
       regressionDetected: true,
       eligibleNewBlocks: 0,
       newlyCreditedViews: 0,
-      newlyEarnedPoints: 0,
+      newlyEarnedPoints_x100: 0,
       newCreditedViews: previouslyCreditedViews,
       remainderViews: 0,
       viewsToNextMilestone: 500,
@@ -174,7 +174,7 @@ export function calculateSocialViewRewards(
   const alreadyCreditedBlocks = Math.floor(previouslyCreditedViews / 500);
   const eligibleNewBlocks = Math.max(0, totalEligibleBlocks - alreadyCreditedBlocks);
   const newlyCreditedViews = eligibleNewBlocks * 500;
-  const newlyEarnedPoints = eligibleNewBlocks * pointsPer500Views;
+  const newlyEarnedPoints_x100 = eligibleNewBlocks * pointsPer500Views_x100;
   const newCreditedViews = totalEligibleBlocks * 500;
   const remainderViews = verifiedViews - newCreditedViews;
   const viewsToNextMilestone = 500 - remainderViews;
@@ -183,9 +183,61 @@ export function calculateSocialViewRewards(
     regressionDetected: false,
     eligibleNewBlocks,
     newlyCreditedViews,
-    newlyEarnedPoints,
+    newlyEarnedPoints_x100,
     newCreditedViews,
     remainderViews,
     viewsToNextMilestone,
+  };
+}
+
+export function getSocialCanonicalKey(item: {
+  platform: SocialPlatform | string;
+  videoId: string;
+}): string {
+  return `${String(item.platform).toLowerCase()}:${String(item.videoId).trim()}`;
+}
+
+/**
+ * Deduplicates feed items preserving order so duplicate videos never render twice in the same feed.
+ */
+export function deduplicateSocialFeed<
+  T extends { submissionId: string; platform: SocialPlatform | string; videoId: string }
+>(items: T[]): T[] {
+  const seenIds = new Set<string>();
+  const seenCanonical = new Set<string>();
+  const out: T[] = [];
+
+  for (const item of items) {
+    const canonicalKey = getSocialCanonicalKey(item);
+    if (seenIds.has(item.submissionId) || seenCanonical.has(canonicalKey)) {
+      continue;
+    }
+    seenIds.add(item.submissionId);
+    seenCanonical.add(canonicalKey);
+    out.push(item);
+  }
+
+  return out;
+}
+
+export function getSocialEmbedConfig(platform: SocialPlatform): {
+  label: string;
+  aspectClass: string;
+  frameWrapperClass: string;
+  allowPolicy: string;
+} {
+  if (platform === 'tiktok' || platform === 'instagram') {
+    return {
+      label: platform === 'tiktok' ? 'TikTok' : 'Instagram',
+      aspectClass: 'aspect-[9/16]',
+      frameWrapperClass: 'w-full max-w-[340px] mx-auto aspect-[9/16]',
+      allowPolicy: 'clipboard-write; encrypted-media; picture-in-picture; web-share',
+    };
+  }
+  return {
+    label: platform === 'youtube' ? 'YouTube' : 'Facebook',
+    aspectClass: 'aspect-video',
+    frameWrapperClass: 'w-full aspect-video',
+    allowPolicy: 'clipboard-write; encrypted-media; picture-in-picture; web-share',
   };
 }

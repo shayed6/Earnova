@@ -77,10 +77,13 @@ export async function fetchOfficialSocialMetrics(
     };
   }
 
+  // Facebook, TikTok, and Instagram remain embed preview_only (0 pts) unless official creator analytics
+  // permissions are granted AND incentivized view rewards are permitted by platform terms.
   return {
     platform,
     verificationSupported: false,
     verifiedViews: null,
-    reason: 'Preview Available — Reward Verification Unavailable without approved creator Graph/Display API authorization.',
+    reason:
+      'Rewards disabled for this platform: official API view verification is unavailable or incentivized views are prohibited.',
   };
 }

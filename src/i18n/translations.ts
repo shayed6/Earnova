@@ -4,17 +4,22 @@ export interface TranslationSchema {
   brandName: string;
   tagline: string;
   nav: {
+    home: string;
     dashboard: string;
     quiz: string;
+    videos: string;
     watchAds: string;
     checkin: string;
     socialVideo: string;
     referrals: string;
     wallet: string;
     redeem: string;
+    rewards: string;
     transactions: string;
+    leaderboard: string;
     profile: string;
     admin: string;
+    loginSignUp: string;
   };
   common: {
     points: string;
@@ -34,13 +39,35 @@ export interface TranslationSchema {
     searchPlaceholder: string;
     sandboxBadge: string;
     liveFirebaseBadge: string;
+    guestBadge: string;
     switchToSandbox: string;
     signIn: string;
+    signUp: string;
     signOut: string;
     verified: string;
     unverified: string;
     unavailable: string;
     dhakaTime: string;
+    continueAsGuest: string;
+  };
+  guestHome: {
+    heroTitle: string;
+    heroSubtitle: string;
+    playAsGuest: string;
+    loginBtn: string;
+    signUpBtn: string;
+    exploreCategories: string;
+    publicVideosTitle: string;
+    publicVideosSubtitle: string;
+    unlockRewardsCta: string;
+  };
+  conversionModal: {
+    title: string;
+    subtitle: string;
+    featureNotice: string;
+    loginBtn: string;
+    createAccountBtn: string;
+    continueBrowsingBtn: string;
   };
   auth: {
     welcomeTitle: string;
@@ -84,12 +111,29 @@ export interface TranslationSchema {
     medium: string;
     hard: string;
     startQuestion: string;
+    playRandomRound: string;
+    playAgain: string;
     submitAnswer: string;
     timeLeft: string;
     attemptsToday: string;
     history: string;
     leaderboard: string;
     serverVerifiedNote: string;
+    guestModeNote: string;
+    guestResultTitle: string;
+    guestResultSubtitle: string;
+    signUpToEarn: string;
+    scoreLabel: string;
+    correctAnswerLabel: string;
+  };
+  videosHub: {
+    title: string;
+    subtitle: string;
+    publicTab: string;
+    adsTab: string;
+    socialTab: string;
+    guestWatchNote: string;
+    claimPointsLockNote: string;
   };
   ads: {
     title: string;
@@ -101,6 +145,25 @@ export interface TranslationSchema {
     unavailableTitle: string;
     unavailableDesc: string;
     historyTitle: string;
+    adBlockAdvisoryBadge: string;
+    adBlockTitle: string;
+    adBlockBody: string;
+    adBlockPrivacyNote: string;
+    retryDetectionBtn: string;
+    retryingDetection: string;
+    refreshPageBtn: string;
+    adBlockBlockedBtn: string;
+    adBlockHelpToggle: string;
+    helpChromeTitle: string;
+    helpChromeSteps: string;
+    helpBraveTitle: string;
+    helpBraveSteps: string;
+    helpSafariTitle: string;
+    helpSafariSteps: string;
+    helpDnsTitle: string;
+    helpDnsSteps: string;
+    inconclusiveNote: string;
+    campaignDisabledNotice: string;
   };
   checkin: {
     title: string;
@@ -166,6 +229,11 @@ export interface TranslationSchema {
     outOfStock: string;
     historyTitle: string;
   };
+  leaderboardView: {
+    title: string;
+    subtitle: string;
+    guestCta: string;
+  };
   profile: {
     title: string;
     subtitle: string;
@@ -179,24 +247,37 @@ export interface TranslationSchema {
     subtitle: string;
     restrictedNotice: string;
   };
+  errors: {
+    sessionExpired: string;
+    networkError: string;
+    quotaExceeded: string;
+    duplicateQuiz: string;
+    unauthorized: string;
+    workersNotMounted: string;
+  };
 }
 
 export const translations: Record<Language, TranslationSchema> = {
   en: {
-    brandName: 'CrestPoints',
-    tagline: 'Verified Rewards & Digital Redemptions',
+    brandName: 'Rewardly',
+    tagline: 'Play. Learn. Earn.',
     nav: {
+      home: 'Home',
       dashboard: 'Dashboard',
-      quiz: 'Quiz Challenge',
+      quiz: 'Quiz',
+      videos: 'Watch Videos',
       watchAds: 'Watch & Earn',
       checkin: 'Daily Check-in',
       socialVideo: 'Social Video',
       referrals: 'Refer & Earn',
       wallet: 'Wallet',
       redeem: 'Redeem Rewards',
+      rewards: 'Rewards',
       transactions: 'Transactions',
+      leaderboard: 'Leaderboard',
       profile: 'Profile',
       admin: 'Admin Panel',
+      loginSignUp: 'Login / Sign Up',
     },
     common: {
       points: 'Points',
@@ -216,19 +297,43 @@ export const translations: Record<Language, TranslationSchema> = {
       searchPlaceholder: 'Search transactions, reference ID...',
       sandboxBadge: 'Sandbox Preview',
       liveFirebaseBadge: 'Firebase Live',
+      guestBadge: 'Guest Mode',
       switchToSandbox: 'Preview Sandbox',
-      signIn: 'Sign In',
+      signIn: 'Login',
+      signUp: 'Sign Up',
       signOut: 'Sign Out',
       verified: 'Verified',
       unverified: 'Unverified',
       unavailable: 'Unavailable',
       dhakaTime: 'Asia/Dhaka (UTC+6)',
+      continueAsGuest: 'Continue as Guest',
+    },
+    guestHome: {
+      heroTitle: 'Play Quizzes, Watch Videos, and Earn Real Rewards',
+      heroSubtitle:
+        'Explore Rewardly instantly as a Guest—test your knowledge on timed quizzes, watch curated videos, and check the live leaderboard. Create a free account anytime to earn points for Bangladesh mobile recharge and global gift cards.',
+      playAsGuest: 'Play as Guest',
+      loginBtn: 'Login',
+      signUpBtn: 'Sign Up',
+      exploreCategories: 'Browse Quiz Categories',
+      publicVideosTitle: 'Watch Public Videos',
+      publicVideosSubtitle: 'Open video library viewable immediately without an account.',
+      unlockRewardsCta: 'Create Free Account',
+    },
+    conversionModal: {
+      title: 'Create your free account to unlock rewards!',
+      subtitle:
+        'Guest Mode lets you play quizzes and watch public videos for fun. Sign in or create a free Rewardly account to earn points, track your wallet, and redeem mobile recharge or gift cards.',
+      featureNotice: 'You will be taken directly to your requested feature after signing in.',
+      loginBtn: 'Login',
+      createAccountBtn: 'Create Account',
+      continueBrowsingBtn: 'Continue Browsing',
     },
     auth: {
-      welcomeTitle: 'Earn Verified Points, Redeem Instantly',
+      welcomeTitle: 'Play. Learn. Earn.',
       welcomeSubtitle:
-        'Complete daily check-ins, verified quizzes, referrals, and eligible social video milestones for Bangladesh mobile recharge and global gift cards.',
-      loginTab: 'Sign In',
+        'Complete daily check-ins, server-verified quizzes, referrals, and eligible social milestones for Bangladesh mobile recharge and global gift cards.',
+      loginTab: 'Login',
       registerTab: 'Create Account',
       forgotTab: 'Reset Password',
       emailLabel: 'Email Address',
@@ -236,7 +341,7 @@ export const translations: Record<Language, TranslationSchema> = {
       nameLabel: 'Full Name',
       referralInputLabel: 'Referral Code (Optional)',
       continueGoogle: 'Continue with Google',
-      exploreSandbox: 'Explore Interactive Preview',
+      exploreSandbox: 'Preview Registered UI (Sandbox)',
       sendResetLink: 'Send Reset Email',
       resendVerification: 'Resend Verification Email',
       verificationNotice: 'Verify your email address to unlock redemptions and full account security.',
@@ -260,32 +365,77 @@ export const translations: Record<Language, TranslationSchema> = {
     },
     quiz: {
       title: 'Quiz Challenge',
-      subtitle: 'Server-validated knowledge challenges with difficulty tiers and daily limits.',
+      subtitle: 'Timed multiple-choice knowledge challenges across Bangladesh and global topics.',
       categories: 'Categories',
       difficulty: 'Difficulty',
       easy: 'Easy',
       medium: 'Medium',
       hard: 'Hard',
-      startQuestion: 'Start Timed Challenge',
+      startQuestion: 'Play Question',
+      playRandomRound: 'Play Random Quiz Round',
+      playAgain: 'Play Again',
       submitAnswer: 'Submit Answer',
       timeLeft: 'Time Left',
       attemptsToday: 'Attempts Today',
       history: 'Quiz Attempt History',
       leaderboard: 'Top Earners Leaderboard',
       serverVerifiedNote:
-        'Answers are stored exclusively on the server and validated via Cloud Functions.',
+        'Answers are validated securely on Cloudflare Workers with duplicate-attempt protection.',
+      guestModeNote:
+        'Guest Mode (Entertainment Only): Play freely with instant answer feedback. 0 reward points are credited in Guest Mode.',
+      guestResultTitle: 'Guest Quiz Round Complete',
+      guestResultSubtitle:
+        'Your score is saved in this browser session only. Create a free account to earn and keep real reward points!',
+      signUpToEarn: 'Create Account to Earn Points',
+      scoreLabel: 'Session Score',
+      correctAnswerLabel: 'Correct Answer',
+    },
+    videosHub: {
+      title: 'Watch Videos',
+      subtitle: 'Watch public videos freely or sign in to access eligible rewarded ads and social sharing.',
+      publicTab: 'Public Videos',
+      adsTab: 'Reward Video Ads',
+      socialTab: 'Social Video Sharing',
+      guestWatchNote: 'Guests can watch all public videos freely. Public video watching does not credit wallet points.',
+      claimPointsLockNote: 'Earning points from Reward Ads or Social Video milestones requires a free Rewardly account.',
     },
     ads: {
-      title: 'Watch & Earn (Rewarded Ads)',
-      subtitle: 'Server-verified rewarded video advertising with strict policy compliance.',
+      title: 'Reward Video Ads (SSV Verified)',
+      subtitle: 'Earn 5 pts per SSV-verified video completion, capped at 5 videos (25 pts) per Asia/Dhaka day.',
       watchBtn: 'Watch Reward Ad',
-      rewardPerAd: 'Reward per Verified View',
-      dailyLimit: 'Daily Watch Limit',
+      rewardPerAd: 'Reward per Verified Video',
+      dailyLimit: 'Daily Video Limit',
       totalAdRewards: 'Total Ad Rewards',
-      unavailableTitle: 'Rewarded Ad Provider Credentials Not Configured',
+      unavailableTitle: 'Reward Video Ad Provider Not Configured',
       unavailableDesc:
-        'No live rewarded ad provider SSV key is configured in backend settings. We never simulate fake ad completions or fabricate revenue. Configure a compliant provider (e.g. Google AdMob / AppLovin MAX SSV) in Admin Ad Settings and deploy Cloud Functions to activate live ads.',
-      historyTitle: 'Verified Ad History',
+        'No live rewarded ad SSV provider key is configured in backend settings. Rewardly never simulates fake ad completions or awards unverified points. Configure Google AdMob / AppLovin MAX SSV secrets on Cloudflare Workers to activate live completions.',
+      historyTitle: 'Verified Ad Completion Records',
+      adBlockAdvisoryBadge: 'Advisory Signal · Reward Video Temporarily Paused',
+      adBlockTitle: 'Ads Are Blocked',
+      adBlockBody:
+        'Rewardly ads help keep our platform running. To watch Reward Videos, please disable AdBlock for this site and refresh the page.',
+      adBlockPrivacyNote:
+        'Privacy-friendly check: we never inspect browser history or extension lists, and all other features (quizzes, wallet, referrals, public videos) remain fully available.',
+      retryDetectionBtn: 'Retry Detection',
+      retryingDetection: 'Checking...',
+      refreshPageBtn: 'Refresh Page',
+      adBlockBlockedBtn: 'AdBlock Detected — Paused',
+      adBlockHelpToggle: 'How to allow ads on this site (Chrome, Edge, Brave, Safari & DNS)',
+      helpChromeTitle: 'Chrome / Edge (uBlock Origin, AdBlock Plus, AdGuard)',
+      helpChromeSteps:
+        'Click the blocker extension icon in the top-right toolbar, turn off protection for this Rewardly site, then click Retry Detection or Refresh Page.',
+      helpBraveTitle: 'Brave Browser (Brave Shields)',
+      helpBraveSteps:
+        'Tap the lion icon in the address bar and set "Trackers & ads blocking" to Allow / Disabled for this site, then refresh.',
+      helpSafariTitle: 'Safari (Mac / iOS Content Blockers)',
+      helpSafariSteps:
+        'Open Safari Settings for This Website (or tap "aA" in the iOS address bar) and turn off Content Blockers for Rewardly.',
+      helpDnsTitle: 'Private DNS / VPN Filter (False-Positive Tip)',
+      helpDnsSteps:
+        'If no extension is active, strict Private DNS (AdGuard/NextDNS) or a VPN ad filter may block ad scripts. Whitelist this site or switch DNS temporarily, then Retry Detection.',
+      inconclusiveNote:
+        'Ad availability check was inconclusive (e.g., offline or background tab). No penalties apply; click Retry Detection anytime.',
+      campaignDisabledNotice: 'Reward Video Ads campaign is currently paused by Admin.',
     },
     checkin: {
       title: 'Daily Check-in',
@@ -301,18 +451,18 @@ export const translations: Record<Language, TranslationSchema> = {
     },
     referrals: {
       title: 'Refer & Earn',
-      subtitle: 'Invite friends and earn verified rewards once they complete registration & qualification.',
+      subtitle: 'Earn a one-time 500 pts bonus once your referred friend earns 5,000 qualifying points.',
       yourCode: 'Your Referral Code',
       yourLink: 'Shareable Referral Link',
       totalReferrals: 'Total Invited',
-      qualifiedReferrals: 'Qualified Referrals',
+      qualifiedReferrals: 'Qualified / Rewarded',
       totalEarned: 'Referral Earnings',
       rulesTitle: 'Anti-Abuse & Qualification Rules',
       history: 'Referral History',
     },
     social: {
       title: 'Social Video Sharing',
-      subtitle: 'Submit public video links from YouTube, Facebook, TikTok, or Instagram. Zero points on submission.',
+      subtitle: 'Submit public video links from YouTube, Facebook, TikTok, or Instagram. 0 pts on submission — 30 pts per 500 eligible verified views.',
       submitUrlTitle: 'Submit Public Video URL',
       urlPlaceholder: 'https://www.youtube.com/watch?v=... or TikTok / Instagram / Facebook URL',
       submitBtn: 'Submit Video Link',
@@ -333,10 +483,10 @@ export const translations: Record<Language, TranslationSchema> = {
       subtitle: 'Server-controlled balances and immutable ledger records.',
       ledgerTitle: 'Immutable Transaction Ledger',
       conversionRate: 'Current Conversion Rate',
-      immutableNotice: 'Wallet balances are updated exclusively via atomic server-side Cloud Functions.',
+      immutableNotice: 'Wallet balances are updated exclusively via atomic server-side Cloudflare Workers commits.',
     },
     redeem: {
-      title: 'Redemption Center',
+      title: 'Redeem Rewards',
       subtitle: 'Redeem available points for Bangladesh mobile recharge or global gift cards.',
       mobileRechargeTab: 'Mobile Recharge (BD)',
       giftCardsTab: 'Gift Card Store',
@@ -352,6 +502,11 @@ export const translations: Record<Language, TranslationSchema> = {
       outOfStock: 'Out of Stock',
       historyTitle: 'Redemption History',
     },
+    leaderboardView: {
+      title: 'Public Leaderboard',
+      subtitle: 'Top verified quiz players and reward earners across Bangladesh and international regions.',
+      guestCta: 'Want your name on the leaderboard? Create a free account to compete and earn points.',
+    },
     profile: {
       title: 'Account Profile',
       subtitle: 'Manage your identity, language, and verification state.',
@@ -361,26 +516,39 @@ export const translations: Record<Language, TranslationSchema> = {
       accountStatus: 'Account Status',
     },
     admin: {
-      title: 'Admin Control Center',
-      subtitle: 'Role-protected operations, economy configuration, redemptions, and fraud monitoring.',
-      restrictedNotice: 'Authorized Admin access verified via Firebase Authentication & Firestore RBAC.',
+      title: 'Owner Operations Console',
+      subtitle: 'Single-owner operations, economy configuration, redemptions, and fraud monitoring.',
+      restrictedNotice: 'Authorized single-owner session verified server-side via Cloudflare Workers.',
+    },
+    errors: {
+      sessionExpired: 'Your login session has expired. Please sign in again.',
+      networkError: 'Network error while reaching the server. Please check your connection and try again.',
+      quotaExceeded: 'Daily database quota limit reached. Please try again tomorrow.',
+      duplicateQuiz: 'You have already submitted this quiz question. Duplicate rewards are blocked.',
+      unauthorized: 'You do not have permission to perform this action.',
+      workersNotMounted: 'Backend Cloudflare Workers API is not mounted on this preview origin. Deploy with Wrangler to enable live server rewards.',
     },
   },
   bn: {
-    brandName: 'ক্রেস্টপয়েন্টস',
-    tagline: 'যাচাইকৃত রিওয়ার্ড ও ডিজিটাল রিডেম্পশন',
+    brandName: 'রিওয়ার্ডলি',
+    tagline: 'খেলুন। শিখুন। আয় করুন।',
     nav: {
+      home: 'হোম',
       dashboard: 'ড্যাশবোর্ড',
-      quiz: 'কুইজ চ্যালেঞ্জ',
+      quiz: 'কুইজ',
+      videos: 'ভিডিও দেখুন',
       watchAds: 'বিজ্ঞাপন দেখুন',
       checkin: 'দৈনিক চেক-ইন',
       socialVideo: 'সোশ্যাল ভিডিও',
       referrals: 'রেফার ও আয়',
       wallet: 'ওয়ালেট',
       redeem: 'রিওয়ার্ড রিডিম',
+      rewards: 'রিওয়ার্ডস',
       transactions: 'লেনদেন ইতিহাস',
+      leaderboard: 'লিডারবোর্ড',
       profile: 'প্রোফাইল',
       admin: 'অ্যাডমিন প্যানেল',
+      loginSignUp: 'লগইন / সাইন আপ',
     },
     common: {
       points: 'পয়েন্ট',
@@ -400,16 +568,40 @@ export const translations: Record<Language, TranslationSchema> = {
       searchPlaceholder: 'লেনদেন বা রেফারেন্স আইডি খুঁজুন...',
       sandboxBadge: 'স্যান্ডবক্স প্রিভিউ',
       liveFirebaseBadge: 'ফায়ারবেস লাইভ',
+      guestBadge: 'গেস্ট মোড',
       switchToSandbox: 'প্রিভিউ দেখুন',
-      signIn: 'সাইন ইন',
+      signIn: 'লগইন',
+      signUp: 'সাইন আপ',
       signOut: 'সাইন আউট',
       verified: 'যাচাইকৃত',
       unverified: 'অযাচাইকৃত',
       unavailable: 'অনুপলব্ধ',
       dhakaTime: 'এশিয়া/ঢাকা (UTC+6)',
+      continueAsGuest: 'গেস্ট হিসেবে চালিয়ে যান',
+    },
+    guestHome: {
+      heroTitle: 'কুইজ খেলুন, ভিডিও দেখুন এবং আসল রিওয়ার্ড অর্জন করুন',
+      heroSubtitle:
+        'লগইন ছাড়াই গেস্ট হিসেবে কুইজ খেলুন, পাবলিক ভিডিও দেখুন এবং লিডারবোর্ড দেখুন। মোবাইল রিচার্জ ও গিফট কার্ডের জন্য পয়েন্ট আয় করতে ফ্রি অ্যাকাউন্ট তৈরি করুন।',
+      playAsGuest: 'গেস্ট হিসেবে খেলুন',
+      loginBtn: 'লগইন',
+      signUpBtn: 'সাইন আপ',
+      exploreCategories: 'কুইজ বিভাগসমূহ দেখুন',
+      publicVideosTitle: 'পাবলিক ভিডিও দেখুন',
+      publicVideosSubtitle: 'অ্যাকাউন্ট ছাড়াই সরাসরি ভিডিও দেখুন।',
+      unlockRewardsCta: 'ফ্রি অ্যাকাউন্ট তৈরি করুন',
+    },
+    conversionModal: {
+      title: 'রিওয়ার্ড আনলক করতে আপনার ফ্রি অ্যাকাউন্ট তৈরি করুন!',
+      subtitle:
+        'গেস্ট মোডে আপনি শুধুমাত্র বিনোদনের জন্য কুইজ ও পাবলিক ভিডিও দেখতে পারবেন। পয়েন্ট আয় ও রিডিম করতে লগইন বা ফ্রি অ্যাকাউন্ট তৈরি করুন।',
+      featureNotice: 'লগইন করার পর আপনাকে সরাসরি আপনার কাঙ্ক্ষিত ফিচারে নিয়ে যাওয়া হবে।',
+      loginBtn: 'লগইন',
+      createAccountBtn: 'অ্যাকাউন্ট তৈরি করুন',
+      continueBrowsingBtn: 'ব্রাউজ চালিয়ে যান',
     },
     auth: {
-      welcomeTitle: 'যাচাইকৃত পয়েন্ট অর্জন করুন, সহজেই রিডিম করুন',
+      welcomeTitle: 'খেলুন। শিখুন। আয় করুন।',
       welcomeSubtitle:
         'দৈনিক চেক-ইন, সার্ভার-যাচাইকৃত কুইজ, রেফারেল ও সোশ্যাল ভিডিও মাইলস্টোন থেকে পয়েন্ট আয় করে মোবাইল রিচার্জ ও গিফট কার্ড নিন।',
       loginTab: 'লগইন',
@@ -420,7 +612,7 @@ export const translations: Record<Language, TranslationSchema> = {
       nameLabel: 'পূর্ণ নাম',
       referralInputLabel: 'রেফারেল কোড (ঐচ্ছিক)',
       continueGoogle: 'গুগল দিয়ে চালিয়ে যান',
-      exploreSandbox: 'ইন্টারঅ্যাক্টিভ প্রিভিউ দেখুন',
+      exploreSandbox: 'নিবন্ধিত প্রিভিউ (স্যান্ডবক্স)',
       sendResetLink: 'রিসেট লিংক পাঠান',
       resendVerification: 'ভেরিফিকেশন ইমেইল পাঠান',
       verificationNotice: 'রিডেম্পশন ও সম্পূর্ণ নিরাপত্তার জন্য আপনার ইমেইল ভেরিফাই করুন।',
@@ -444,31 +636,76 @@ export const translations: Record<Language, TranslationSchema> = {
     },
     quiz: {
       title: 'কুইজ চ্যালেঞ্জ',
-      subtitle: 'সার্ভার-যাচাইকৃত কুইজ, সহজ/মাঝারি/কঠিন স্তর ও দৈনিক সীমা।',
+      subtitle: 'বাংলাদেশ ও আন্তর্জাতিক বিষয়ে সময়সীমাবদ্ধ কুইজ খেলুন।',
       categories: 'বিভাগসমূহ',
       difficulty: 'স্তর',
       easy: 'সহজ',
       medium: 'মাঝারি',
       hard: 'কঠিন',
-      startQuestion: 'সময়সীমাবদ্ধ কুইজ শুরু করুন',
+      startQuestion: 'প্রশ্ন খেলুন',
+      playRandomRound: 'র‍্যান্ডম কুইজ রাউন্ড খেলুন',
+      playAgain: 'আবার খেলুন',
       submitAnswer: 'উত্তর জমা দিন',
       timeLeft: 'বাকি সময়',
       attemptsToday: 'আজকের প্রচেষ্টা',
       history: 'কুইজের ইতিহাস',
       leaderboard: 'শীর্ষ অর্জনকারী লিডারবোর্ড',
-      serverVerifiedNote: 'সঠিক উত্তর শুধুমাত্র সার্ভারে সংরক্ষিত থাকে এবং ক্লাউড ফাংশনে যাচাই হয়।',
+      serverVerifiedNote: 'সঠিক উত্তর Cloudflare Workers সার্ভারে যাচাই হয় এবং ডুপ্লিকেট প্রচেষ্টা ব্লক করা হয়।',
+      guestModeNote:
+        'গেস্ট মোড (শুধুমাত্র বিনোদন): সাথে সাথে সঠিক উত্তর ও ফলাফল দেখুন। গেস্ট মোডে ০ পয়েন্ট যোগ হয়।',
+      guestResultTitle: 'গেস্ট কুইজ রাউন্ড সম্পন্ন',
+      guestResultSubtitle:
+        'আপনার স্কোর শুধুমাত্র এই ব্রাউজার সেশনে সংরক্ষিত আছে। আসল রিওয়ার্ড পয়েন্ট পেতে ফ্রি অ্যাকাউন্ট তৈরি করুন!',
+      signUpToEarn: 'পয়েন্ট আয় করতে অ্যাকাউন্ট খুলুন',
+      scoreLabel: 'সেশন স্কোর',
+      correctAnswerLabel: 'সঠিক উত্তর',
+    },
+    videosHub: {
+      title: 'ভিডিও দেখুন',
+      subtitle: 'ফ্রি পাবলিক ভিডিও দেখুন অথবা রিওয়ার্ডেড বিজ্ঞাপন ও সোশ্যাল ভিডিওর জন্য লগইন করুন।',
+      publicTab: 'পাবলিক ভিডিও',
+      adsTab: 'রিওয়ার্ড বিজ্ঞাপন',
+      socialTab: 'সোশ্যাল ভিডিও শেয়ারিং',
+      guestWatchNote: 'গেস্টরা বিনামূল্যে সব পাবলিক ভিডিও দেখতে পারবেন। পাবলিক ভিডিও দেখলে পয়েন্ট যোগ হয় না।',
+      claimPointsLockNote: 'বিজ্ঞাপন বা সোশ্যাল ভিডিও থেকে পয়েন্ট আয় করতে একটি ফ্রি Rewardly অ্যাকাউন্ট প্রয়োজন।',
     },
     ads: {
-      title: 'বিজ্ঞাপন দেখুন ও আয় করুন',
-      subtitle: 'বৈধ রিওয়ার্ডেড বিজ্ঞাপন প্রোভাইডার ও সার্ভার-সাইড যাচাইকরণ।',
+      title: 'রিওয়ার্ড ভিডিও বিজ্ঞাপন (SSV যাচাইকৃত)',
+      subtitle: 'প্রতি যাচাইকৃত ভিডিওতে ৫ পয়েন্ট; এশিয়া/ঢাকা অনুযায়ী দিনে সর্বোচ্চ ৫টি ভিডিও (২৫ পয়েন্ট)।',
       watchBtn: 'রিওয়ার্ড বিজ্ঞাপন দেখুন',
-      rewardPerAd: 'প্রতি বিজ্ঞাপনে পয়েন্ট',
-      dailyLimit: 'দৈনিক সীমা',
+      rewardPerAd: 'প্রতি ভিডিওতে পয়েন্ট',
+      dailyLimit: 'দৈনিক ভিডিও সীমা',
       totalAdRewards: 'মোট বিজ্ঞাপন আয়',
       unavailableTitle: 'রিওয়ার্ডেড অ্যাড প্রোভাইডার কনফিগার করা নেই',
       unavailableDesc:
-        'ব্যাকএন্ড সেটিংসে কোনো লাইভ অ্যাড প্রোভাইডার SSV কী যুক্ত নেই। আমরা ভুয়া বিজ্ঞাপন বা নকল আয় দেখাই না। অ্যাডমিন প্যানেলে অনুমোদিত প্রোভাইডার যুক্ত করুন।',
-      historyTitle: 'বিজ্ঞাপন ইতিহাস',
+        'ব্যাকএন্ডে কোনো লাইভ অ্যাড প্রোভাইডার SSV কী যুক্ত নেই। আমরা ভুয়া বিজ্ঞাপন বা নকল পয়েন্ট যুক্ত করি না। লাইভ করতে Cloudflare Workers-এ SSV সিক্রেট কনফিগার করুন।',
+      historyTitle: 'যাচাইকৃত বিজ্ঞাপন ইতিহাস',
+      adBlockAdvisoryBadge: 'সতর্কবার্তা · শুধুমাত্র রিওয়ার্ড ভিডিও সাময়িকভাবে বন্ধ',
+      adBlockTitle: 'বিজ্ঞাপন ব্লক করা হয়েছে',
+      adBlockBody:
+        'Rewardly-এর বিজ্ঞাপন আমাদের প্ল্যাটফর্ম চালু রাখতে সাহায্য করে। Reward Video দেখতে অনুগ্রহ করে এই সাইটের জন্য AdBlock বন্ধ করুন এবং পেজটি Refresh করুন।',
+      adBlockPrivacyNote:
+        'গোপনীয়তা সুরক্ষিত: আমরা ব্রাউজার হিস্ট্রি বা এক্সটেনশন তালিকা সংগ্রহ করি না। কুইজ, ওয়ালেট, রেফারেল ও পাবলিক ভিডিও স্বাভাবিকভাবেই ব্যবহার করা যাবে।',
+      retryDetectionBtn: 'পুনরায় যাচাই করুন',
+      retryingDetection: 'যাচাই হচ্ছে...',
+      refreshPageBtn: 'পেজ Refresh করুন',
+      adBlockBlockedBtn: 'AdBlock শনাক্ত হয়েছে',
+      adBlockHelpToggle: 'বিভিন্ন ব্রাউজারে AdBlock বন্ধ করার নির্দেশিকা দেখুন',
+      helpChromeTitle: 'Chrome / Edge (uBlock Origin, AdBlock Plus, AdGuard)',
+      helpChromeSteps:
+        'ব্রাউজারের উপরের ডানদিকে AdBlock এক্সটেনশন আইকনে ক্লিক করুন, এই সাইটের জন্য বিজ্ঞাপন ব্লক বন্ধ করুন এবং Refresh বা পুনরায় যাচাই করুন বাটনে চাপুন।',
+      helpBraveTitle: 'Brave ব্রাউজার (Brave Shields)',
+      helpBraveSteps:
+        'অ্যাড্রেস বারের সিংহ (Shields) আইকনে ট্যাপ করে এই সাইটের জন্য "Trackers & ads blocking" বন্ধ করুন এবং পেজ রিফ্রেশ করুন।',
+      helpSafariTitle: 'Safari (Mac / iOS Content Blockers)',
+      helpSafariSteps:
+        'Safari-তে অ্যাড্রেস বারের "aA" আইকন বা Settings for This Website-এ গিয়ে Content Blockers বন্ধ করুন।',
+      helpDnsTitle: 'Private DNS / VPN ফিল্টার (ভুল সতর্কতা এড়াতে)',
+      helpDnsSteps:
+        'কোনো এক্সটেনশন না থাকলেও Private DNS (AdGuard/NextDNS) বা VPN বিজ্ঞাপন আটকাতে পারে। অনুগ্রহ করে সাইটটি অনুমতি দিন বা পুনরায় যাচাই করুন।',
+      inconclusiveNote:
+        'সংযোগ বা ব্যাকগ্রাউন্ড ট্যাবের কারণে বিজ্ঞাপন যাচাই সম্পন্ন হয়নি। এটি কোনো শাস্তিমূলক অবস্থা নয়—যেকোনো সময় পুনরায় যাচাই করুন।',
+      campaignDisabledNotice: 'অ্যাডমিন কর্তৃক রিওয়ার্ড ভিডিও বিজ্ঞাপন ক্যাম্পেইন সাময়িকভাবে বন্ধ আছে।',
     },
     checkin: {
       title: 'দৈনিক চেক-ইন',
@@ -484,18 +721,18 @@ export const translations: Record<Language, TranslationSchema> = {
     },
     referrals: {
       title: 'রেফার ও আয়',
-      subtitle: 'বন্ধুদের আমন্ত্রণ জানান এবং নিবন্ধন ও শর্ত পূরণের পর বোনাস পান।',
+      subtitle: 'বন্ধু ৫,০০০ যোগ্য পয়েন্ট অর্জন করলে একবারের জন্য ৫০০ পয়েন্ট বোনাস পান।',
       yourCode: 'আপনার রেফারেল কোড',
       yourLink: 'রেফারেল লিংক',
       totalReferrals: 'মোট আমন্ত্রণ',
-      qualifiedReferrals: 'যোগ্য রেফারেল',
+      qualifiedReferrals: 'যোগ্য / পুরস্কৃত',
       totalEarned: 'রেফারেল আয়',
       rulesTitle: 'যোগ্যতা ও জালিয়াতি প্রতিরোধ নিয়ম',
       history: 'রেফারেল ইতিহাস',
     },
     social: {
       title: 'সোশ্যাল ভিডিও শেয়ারিং',
-      subtitle: 'YouTube, Facebook, TikTok বা Instagram পাবলিক ভিডিও লিংক জমা দিন।',
+      subtitle: 'YouTube, Facebook, TikTok বা Instagram পাবলিক ভিডিও লিংক দিন। জমা দিলে ০ পয়েন্ট; প্রতি ৫০০ যাচাইকৃত ভিউয়ে ৩০ পয়েন্ট।',
       submitUrlTitle: 'পাবলিক ভিডিও URL জমা দিন',
       urlPlaceholder: 'https://www.youtube.com/watch?v=... অথবা TikTok / Instagram / Facebook লিংক',
       submitBtn: 'ভিডিও লিংক জমা দিন',
@@ -516,10 +753,10 @@ export const translations: Record<Language, TranslationSchema> = {
       subtitle: 'সার্ভার-নিয়ন্ত্রিত ব্যালেন্স এবং অপরিবর্তনীয় লেনদেন খাতা।',
       ledgerTitle: 'লেনদেন খাতা (লেজার)',
       conversionRate: 'বর্তমান রূপান্তর হার',
-      immutableNotice: 'ওয়ালেট ব্যালেন্স শুধুমাত্র ক্লাউড ফাংশন দ্বারা নিরাপদভাবে হালনাগাদ হয়।',
+      immutableNotice: 'ওয়ালেট ব্যালেন্স শুধুমাত্র Cloudflare Workers দ্বারা নিরাপদভাবে হালনাগাদ হয়।',
     },
     redeem: {
-      title: 'রিডেম্পশন সেন্টার',
+      title: 'রিওয়ার্ড রিডিম',
       subtitle: 'আপনার পয়েন্ট দিয়ে বাংলাদেশ মোবাইল রিচার্জ বা ডিজিটাল গিফট কার্ড নিন।',
       mobileRechargeTab: 'মোবাইল রিচার্জ (BD)',
       giftCardsTab: 'গিফট কার্ড স্টোর',
@@ -535,6 +772,11 @@ export const translations: Record<Language, TranslationSchema> = {
       outOfStock: 'স্টক শেষ',
       historyTitle: 'রিডেম্পশন ইতিহাস',
     },
+    leaderboardView: {
+      title: 'পাবলিক লিডারবোর্ড',
+      subtitle: 'বাংলাদেশ ও আন্তর্জাতিক শীর্ষ কুইজ খেলোয়াড় এবং পয়েন্ট অর্জনকারী।',
+      guestCta: 'লিডারবোর্ডে আপনার নাম দেখতে চান? ফ্রি অ্যাকাউন্ট তৈরি করে পয়েন্ট আয় শুরু করুন।',
+    },
     profile: {
       title: 'অ্যাকাউন্ট প্রোফাইল',
       subtitle: 'আপনার তথ্য, ভাষা এবং নিরাপত্তা অবস্থা পরিচালনা করুন।',
@@ -544,9 +786,17 @@ export const translations: Record<Language, TranslationSchema> = {
       accountStatus: 'অ্যাকাউন্ট অবস্থা',
     },
     admin: {
-      title: 'অ্যাডমিন কন্ট্রোল সেন্টার',
-      subtitle: 'ভূমিকা-নিয়ন্ত্রিত ব্যবস্থাপনা, পয়েন্ট অর্থনীতি, রিচার্জ ও জালিয়াতি পর্যবেক্ষণ।',
-      restrictedNotice: 'Firebase Auth এবং Firestore RBAC দ্বারা অ্যাডমিন অ্যাক্সেস সুরক্ষিত।',
+      title: 'মালিক অপারেশনস কনসোল',
+      subtitle: 'একক-মালিকানাধীন ব্যবস্থাপনা, পয়েন্ট অর্থনীতি, রিচার্জ ও জালিয়াতি পর্যবেক্ষণ।',
+      restrictedNotice: 'Cloudflare Workers-এ যাচাইকৃত একক অ্যাডমিন সেশন দ্বারা সুরক্ষিত।',
+    },
+    errors: {
+      sessionExpired: 'আপনার লগইন সেশনের মেয়াদ শেষ হয়েছে। অনুগ্রহ করে আবার লগইন করুন।',
+      networkError: 'সার্ভারের সাথে সংযোগ বিচ্ছিন্ন হয়েছে। আপনার ইন্টারনেট সংযোগ পরীক্ষা করুন।',
+      quotaExceeded: 'দৈনিক ডাটাবেস কোটা পূর্ণ হয়েছে। অনুগ্রহ করে আগামীকাল আবার চেষ্টা করুন।',
+      duplicateQuiz: 'আপনি ইতিমধ্যেই এই প্রশ্নের উত্তর দিয়েছেন। একই প্রশ্নে দুইবার পয়েন্ট দেওয়া হয় না।',
+      unauthorized: 'এই কাজটি করার অনুমতি আপনার নেই।',
+      workersNotMounted: 'এই প্রিভিউতে Cloudflare Workers API যুক্ত নেই। লাইভ রিওয়ার্ডের জন্য Wrangler দিয়ে ডিপ্লয় করুন।',
     },
   },
 };

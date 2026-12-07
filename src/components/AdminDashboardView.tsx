@@ -1,15 +1,25 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { Navigate } from 'react-router-dom';
 import {
   CheckCircle2,
   Database,
+  Lock,
   Plus,
-  Shield,
+  Send,
   Trash2,
   XCircle,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useRewards } from '../context/RewardsContext';
-import { AppSettings, QuizDifficulty, SocialPlatform } from '../types/rewards';
+import { AppSettings, CampaignToggles, QuizDifficulty, SocialPlatform } from '../types/rewards';
+import {
+  formatBdtAmount,
+  formatPointsX100,
+  formatPointsX100AsBdt,
+  fromPointsX100,
+  resolveEffectiveBdtPer100Pts,
+  toPointsX100,
+} from '../utils/points';
 
 type AdminSection =
   | 'overview'
@@ -28,15 +38,28 @@ type AdminSection =
   | 'notifications'
   | 'settings';
 
+const BREAKDOWN_LABELS: Array<{ key: string; label: string }> = [
+  { key: 'QUIZ_REWARD', label: 'Quiz Challenge' },
+  { key: 'REWARD_VIDEO', label: 'Reward Video Ads' },
+  { key: 'REFERRAL_REWARD', label: 'Referral Bonuses' },
+  { key: 'SOCIAL_VIDEO_REWARD', label: 'Social Video Milestones' },
+  { key: 'DAILY_CHECKIN', label: 'Daily Check-in' },
+  { key: 'ADMIN_ADJUSTMENT', label: 'Admin Adjustments' },
+];
+
 export const AdminDashboardView: React.FC = () => {
   const { t } = useLanguage();
   const {
     mode,
     user,
-    wallet,
     settings,
     categories,
     challenges,
+    quizAttempts,
+    adRewardRecords,
+    referrals,
+    socialVideos,
+    socialSnapshots,
     transactions,
     recharges,
     giftCards,
@@ -45,6 +68,11 @@ export const AdminDashboardView: React.FC = () => {
     fraudAlerts,
     auditLogs,
     notifications,
+    adminAnalytics,
+    adminUsersList,
+    adminSessionAuthTime,
+    busyAction,
+    reauthenticateAdmin,
     adminSaveSettings,
     adminAddQuizChallenge,
     adminDeleteQuizChallenge,
@@ -52,48 +80,72 @@ export const AdminDashboardView: React.FC = () => {
     adminProcessGiftRedemption,
     adminUpdateGiftCardStock,
     adminAdjustUserPoints,
+    adminUpdateUserStatus,
     adminResolveFraudAlert,
+    adminSendNotification,
     adminSeedInitialData,
   } = useRewards();
 
   const [section, setSection] = useState<AdminSection>('overview');
   const [draftSettings, setDraftSettings] = useState<AppSettings>(settings);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+  const [reauthPassword, setReauthPassword] = useState('');
 
-  // Quiz Creator state
+  useEffect(() => {
+    setDraftSettings(settings);
+  }, [settings]);
+
+  // Inject robots noindex, nofollow while the private operations route is mounted
+  useEffect(() => {
+    const existing = document.querySelector('meta[name="robots"]');
+    const previousContent = existing?.getAttribute('content') || null;
+    const meta = existing || document.createElement('meta');
+    meta.setAttribute('name', 'robots');
+    meta.setAttribute('content', 'noindex, nofollow');
+    if (!existing) {
+      document.head.appendChild(meta);
+    }
+    return () => {
+      if (!existing && meta.parentNode) {
+        meta.parentNode.removeChild(meta);
+      } else if (existing && previousContent !== null) {
+        existing.setAttribute('content', previousContent);
+      }
+    };
+  }, []);
+
+  // Quiz Creator state (user-facing points, e.g. 0.05)
   const [qPrompt, setQPrompt] = useState('');
   const [qPromptBn, setQPromptBn] = useState('');
   const [qCat, setQCat] = useState(categories[0]?.id || 'cat_bd_general');
   const [qDiff, setQDiff] = useState<QuizDifficulty>('medium');
-  const [qPoints, setQPoints] = useState(30);
+  const [qPoints, setQPoints] = useState(0.05);
   const [qOpt0, setQOpt0] = useState('');
   const [qOpt1, setQOpt1] = useState('');
   const [qOpt2, setQOpt2] = useState('');
   const [qOpt3, setQOpt3] = useState('');
   const [qCorrect, setQCorrect] = useState(0);
 
-  // Wallet Adjustment state
+  // Wallet Adjustment state (user-facing points)
   const [adjUid, setAdjUid] = useState(user?.uid || '');
   const [adjDelta, setAdjDelta] = useState(50);
   const [adjReason, setAdjReason] = useState('Campaign bonus adjustment');
 
+  // Notification Dispatch state
+  const [notifUserId, setNotifUserId] = useState('');
+  const [notifTitle, setNotifTitle] = useState('');
+  const [notifBody, setNotifBody] = useState('');
+  const [notifType, setNotifType] = useState<'reward' | 'redemption' | 'system' | 'security'>('system');
+
   if (!user?.isAdmin) {
-    return (
-      <div className="glass-surface rounded-3xl p-10 text-center max-w-lg mx-auto my-8">
-        <Shield className="w-10 h-10 text-[#E34B5B] mx-auto mb-3" />
-        <h2 className="text-xl font-bold text-[#0B1F45] mb-2">Admin Access Restricted</h2>
-        <p className="text-sm text-[#0B1F45]/65">
-          Only verified Admin accounts registered in Firestore `admin_users` or bootstrapped via Firebase Auth can access the Admin Panel.
-        </p>
-      </div>
-    );
+    return <Navigate to="/" replace />;
   }
 
   const totalGiftStock = giftCards.reduce((sum, g) => sum + g.stockCount, 0);
   const pendingRechargesCount = recharges.filter((r) => r.status === 'pending').length;
   const openFraudCount = fraudAlerts.filter((a) => a.status === 'open').length;
-  const totalBudgetRemaining = campaigns.reduce(
-    (sum, c) => sum + Math.max(0, c.totalBudgetPoints - c.issuedPoints),
+  const totalBudgetRemaining_x100 = campaigns.reduce(
+    (sum, c) => sum + Math.max(0, c.totalBudgetPoints_x100 - c.issuedPoints_x100),
     0
   );
 
@@ -101,9 +153,9 @@ export const AdminDashboardView: React.FC = () => {
     { id: 'overview', label: 'Overview' },
     { id: 'users', label: '1. Users' },
     { id: 'quiz', label: '2. Quiz' },
-    { id: 'ads', label: '3. Ads' },
+    { id: 'ads', label: '3. Reward Videos' },
     { id: 'checkin', label: '4. Check-in' },
-    { id: 'referral', label: '5. Referral' },
+    { id: 'referral', label: '5. Referrals' },
     { id: 'social', label: '6. Social Video' },
     { id: 'campaigns', label: '7. Campaigns' },
     { id: 'transactions', label: '8. Ledger' },
@@ -115,9 +167,9 @@ export const AdminDashboardView: React.FC = () => {
     { id: 'settings', label: '15. Economy' },
   ];
 
-  const handleSaveSettings = async (e?: React.FormEvent) => {
+  const handleSaveSettings = async (e?: React.FormEvent, customNext?: AppSettings) => {
     if (e) e.preventDefault();
-    const res = await adminSaveSettings(draftSettings);
+    const res = await adminSaveSettings(customNext ?? draftSettings);
     setFeedback({ ok: res.ok, text: res.message });
   };
 
@@ -128,6 +180,18 @@ export const AdminDashboardView: React.FC = () => {
         p.platform === platform ? { ...p, [field]: !p[field] } : p
       ),
     }));
+  };
+
+  const handleToggleCampaign = async (key: keyof CampaignToggles) => {
+    const nextSettings: AppSettings = {
+      ...draftSettings,
+      campaignToggles: {
+        ...draftSettings.campaignToggles,
+        [key]: !draftSettings.campaignToggles[key],
+      },
+    };
+    setDraftSettings(nextSettings);
+    await handleSaveSettings(undefined, nextSettings);
   };
 
   const handleAddQuestion = async (e: React.FormEvent) => {
@@ -144,7 +208,7 @@ export const AdminDashboardView: React.FC = () => {
       promptBn: qPromptBn.trim() || qPrompt.trim(),
       options,
       optionsBn: options,
-      points: Number(qPoints),
+      points_x100: Math.max(1, toPointsX100(Number(qPoints))),
       timeLimitSec: 25,
       active: true,
       correctIndex: qCorrect,
@@ -186,13 +250,46 @@ export const AdminDashboardView: React.FC = () => {
 
       {feedback && (
         <div
-          className={`rounded-2xl p-4 border text-xs font-semibold ${
+          className={`rounded-2xl p-4 border text-xs font-semibold space-y-3 ${
             feedback.ok
               ? 'bg-[#16A36A]/10 border-[#16A36A]/25 text-[#16A36A]'
               : 'bg-[#E34B5B]/10 border-[#E34B5B]/25 text-[#E34B5B]'
           }`}
         >
-          {feedback.text}
+          <div>{feedback.text}</div>
+          {!feedback.ok && feedback.text.includes('REAUTH_REQUIRED') && (
+            <div className="pt-2 border-t border-[#E34B5B]/20 flex flex-wrap items-center gap-2 text-[#0B1F45]">
+              <Lock className="w-3.5 h-3.5 text-[#E34B5B] shrink-0" />
+              <input
+                type="password"
+                value={reauthPassword}
+                onChange={(e) => setReauthPassword(e.target.value)}
+                placeholder="Password (if using Email login)"
+                className="h-9 px-3 rounded-lg bg-white border border-[#174EA6]/20 text-xs font-normal"
+              />
+              <button
+                type="button"
+                disabled={busyAction === 'reauth'}
+                onClick={async () => {
+                  const res = await reauthenticateAdmin(reauthPassword || undefined);
+                  setReauthPassword('');
+                  setFeedback({ ok: res.ok, text: res.message });
+                }}
+                className="h-9 px-3.5 rounded-lg bg-[#0B1F45] text-white text-xs font-semibold disabled:opacity-50"
+              >
+                {reauthPassword.trim() ? 'Confirm Password' : 'Re-authenticate with Google'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {adminSessionAuthTime && (
+        <div className="text-[11px] text-[#0B1F45]/55 flex items-center justify-between px-1">
+          <span>
+            Verified session auth_time: {new Date(adminSessionAuthTime * 1000).toLocaleString()}
+          </span>
+          <span>Single-owner admin session</span>
         </div>
       )}
 
@@ -214,19 +311,20 @@ export const AdminDashboardView: React.FC = () => {
         ))}
       </div>
 
-      {/* Overview KPIs */}
+      {/* Overview KPIs + Points Breakdown by Reward Type */}
       {section === 'overview' && (
         <div className="space-y-6">
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-            <div className="glass-surface rounded-2xl p-5">
-              <div className="text-xs text-[#0B1F45]/60 mb-1">Total Users / Active</div>
-              <div className="text-2xl font-bold text-[#0B1F45] tabular-nums">1,284 / 912</div>
+            <div className="glossy-navy-card rounded-2xl p-5 text-white">
+              <div className="text-xs text-white/75 mb-1">Total Points Issued</div>
+              <div className="text-2xl font-bold font-mono tabular-nums">
+                {formatPointsX100(adminAnalytics.totalIssuedPoints_x100)} pts
+              </div>
+              <div className="text-[11px] text-white/70 mt-1">All verified ledger credits</div>
             </div>
             <div className="glass-surface rounded-2xl p-5">
-              <div className="text-xs text-[#0B1F45]/60 mb-1">Total Points Issued</div>
-              <div className="text-2xl font-bold text-[#174EA6] tabular-nums">
-                {(243400 + wallet.lifetimeEarnedPoints).toLocaleString()}
-              </div>
+              <div className="text-xs text-[#0B1F45]/60 mb-1">Open Fraud Alerts</div>
+              <div className="text-2xl font-bold text-[#E34B5B] tabular-nums">{openFraudCount}</div>
             </div>
             <div className="glass-surface rounded-2xl p-5">
               <div className="text-xs text-[#0B1F45]/60 mb-1">Pending Recharges</div>
@@ -237,26 +335,51 @@ export const AdminDashboardView: React.FC = () => {
               <div className="text-2xl font-bold text-[#0B1F45] tabular-nums">{totalGiftStock}</div>
             </div>
             <div className="glass-surface rounded-2xl p-5">
-              <div className="text-xs text-[#0B1F45]/60 mb-1">Open Fraud Alerts</div>
-              <div className="text-2xl font-bold text-[#E34B5B] tabular-nums">{openFraudCount}</div>
-            </div>
-            <div className="glass-surface rounded-2xl p-5">
               <div className="text-xs text-[#0B1F45]/60 mb-1">Campaign Budget Left</div>
-              <div className="text-2xl font-bold text-[#16A36A] tabular-nums">
-                {totalBudgetRemaining.toLocaleString()} pts
+              <div className="text-xl font-bold text-[#16A36A] font-mono tabular-nums">
+                {formatPointsX100(totalBudgetRemaining_x100)} pts
               </div>
             </div>
             <div className="glass-surface rounded-2xl p-5">
-              <div className="text-xs text-[#0B1F45]/60 mb-1">Verified Ad Revenue</div>
-              <div className="text-lg font-bold text-[#0B1F45]/75">
-                {settings.adProviderConfigured ? '$0.00' : 'No Provider Connected'}
+              <div className="text-xs text-[#0B1F45]/60 mb-1">Reward Ad Provider</div>
+              <div className="text-sm font-bold text-[#0B1F45]/80 mt-1">
+                {settings.adProviderConfigured ? settings.adProviderName : 'No Provider Connected'}
+              </div>
+            </div>
+            <div className="glass-surface rounded-2xl p-5">
+              <div className="text-xs text-[#0B1F45]/60 mb-1">Verified Referrals</div>
+              <div className="text-xl font-bold text-[#174EA6] tabular-nums">
+                {referrals.filter((r) => r.status === 'rewarded').length} / {referrals.length}
               </div>
             </div>
             <div className="glass-surface rounded-2xl p-5">
               <div className="text-xs text-[#0B1F45]/60 mb-1">Conversion Rate</div>
               <div className="text-xl font-bold text-[#174EA6] tabular-nums">
-                100 pts = ৳{settings.conversionRateBdtPer100Pts}
+                100 pts = {formatBdtAmount(resolveEffectiveBdtPer100Pts(settings.conversionRateBdtPer100Pts), true)}
               </div>
+              <div className="text-[11px] text-[#0B1F45]/55 mt-0.5 tabular-nums">
+                1 pt = ৳{(resolveEffectiveBdtPer100Pts(settings.conversionRateBdtPer100Pts) / 100).toFixed(3)}
+              </div>
+            </div>
+          </div>
+
+          <div className="glass-surface rounded-3xl p-6 space-y-4">
+            <h3 className="text-base font-bold text-[#0B1F45]">Points Issued Breakdown by Reward Type</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+              {BREAKDOWN_LABELS.map((item) => {
+                const value_x100 = adminAnalytics.breakdown_x100[item.key] || 0;
+                return (
+                  <div key={item.key} className="rounded-2xl bg-white border border-[#174EA6]/12 p-4 flex items-center justify-between">
+                    <div>
+                      <div className="text-xs font-bold text-[#0B1F45]">{item.label}</div>
+                      <div className="text-[11px] font-mono text-[#0B1F45]/55">{item.key}</div>
+                    </div>
+                    <div className="text-base font-mono font-bold text-[#174EA6] tabular-nums">
+                      {formatPointsX100(value_x100)} pts
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         </div>
@@ -264,170 +387,633 @@ export const AdminDashboardView: React.FC = () => {
 
       {/* 1. User Management & Wallet Adjustment */}
       {section === 'users' && (
-        <div className="glass-surface rounded-3xl p-6 space-y-5">
-          <h3 className="text-base font-bold text-[#0B1F45]">User Wallet Adjustment (Audited Ledger)</h3>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <input
-              type="text"
-              value={adjUid}
-              onChange={(e) => setAdjUid(e.target.value)}
-              placeholder="Target UID"
-              className="h-11 px-3.5 rounded-xl bg-white border border-[#174EA6]/15 text-xs font-mono"
-            />
-            <input
-              type="number"
-              value={adjDelta}
-              onChange={(e) => setAdjDelta(Number(e.target.value))}
-              className="h-11 px-3.5 rounded-xl bg-white border border-[#174EA6]/15 text-xs font-mono"
-            />
-            <input
-              type="text"
-              value={adjReason}
-              onChange={(e) => setAdjReason(e.target.value)}
-              placeholder="Audit reason"
-              className="h-11 px-3.5 rounded-xl bg-white border border-[#174EA6]/15 text-xs"
-            />
-            <button
-              type="button"
-              onClick={async () => {
-                const res = await adminAdjustUserPoints(adjUid, adjDelta, adjReason);
-                setFeedback({ ok: res.ok, text: res.message });
-              }}
-              className="h-11 rounded-xl glossy-primary-btn text-white text-xs font-semibold"
-            >
-              Apply Ledger Adjustment
-            </button>
+        <div className="space-y-6">
+          <div className="glass-surface rounded-3xl p-6 space-y-5">
+            <div>
+              <h3 className="text-base font-bold text-[#0B1F45]">
+                User Wallet Adjustment (Audited Ledger · Enter Points)
+              </h3>
+              <p className="text-xs text-[#0B1F45]/60 mt-0.5 tabular-nums">
+                Equivalent value: {formatPointsX100AsBdt(toPointsX100(Math.abs(adjDelta)), settings.conversionRateBdtPer100Pts, true)}
+              </p>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+              <input
+                type="text"
+                value={adjUid}
+                onChange={(e) => setAdjUid(e.target.value)}
+                placeholder="Target UID"
+                className="h-11 px-3.5 rounded-xl bg-white border border-[#174EA6]/15 text-xs font-mono"
+              />
+              <input
+                type="number"
+                step="0.01"
+                value={adjDelta}
+                onChange={(e) => setAdjDelta(Number(e.target.value))}
+                className="h-11 px-3.5 rounded-xl bg-white border border-[#174EA6]/15 text-xs font-mono"
+              />
+              <input
+                type="text"
+                value={adjReason}
+                onChange={(e) => setAdjReason(e.target.value)}
+                placeholder="Audit reason"
+                className="h-11 px-3.5 rounded-xl bg-white border border-[#174EA6]/15 text-xs"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await adminAdjustUserPoints(adjUid, toPointsX100(adjDelta), adjReason);
+                  setFeedback({ ok: res.ok, text: res.message });
+                }}
+                className="h-11 rounded-xl glossy-primary-btn text-white text-xs font-semibold"
+              >
+                Apply Ledger Adjustment
+              </button>
+            </div>
+          </div>
+
+          <div className="glass-surface rounded-3xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-[#174EA6]/10 font-bold text-sm text-[#0B1F45]">
+              Registered Accounts ({adminUsersList.length})
+            </div>
+            {adminUsersList.length === 0 ? (
+              <div className="p-6 text-xs text-[#0B1F45]/60">
+                No registered user records loaded yet.
+              </div>
+            ) : (
+              <div className="divide-y divide-[#174EA6]/8">
+                {adminUsersList.map((u) => (
+                  <div
+                    key={u.uid}
+                    className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                  >
+                    <div>
+                      <div className="font-bold text-[#0B1F45]">
+                        {u.displayName} · <span className="font-mono text-[#174EA6]">{u.referralCode}</span>
+                      </div>
+                      <div className="font-mono text-[#0B1F45]/60 mt-0.5">
+                        {u.uid} · {u.email} · Status: <span className="font-bold uppercase">{u.status}</span>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAdjUid(u.uid);
+                          setNotifUserId(u.uid);
+                        }}
+                        className="min-h-[34px] px-3 py-1 rounded-lg bg-[#EAF1FC] text-[#174EA6] font-semibold"
+                      >
+                        Select UID
+                      </button>
+                      {(['active', 'flagged', 'suspended'] as const).map((nextStatus) => (
+                        <button
+                          key={nextStatus}
+                          type="button"
+                          disabled={u.status === nextStatus}
+                          onClick={async () => {
+                            const res = await adminUpdateUserStatus(u.uid, nextStatus);
+                            setFeedback({ ok: res.ok, text: res.message });
+                          }}
+                          className={`min-h-[34px] px-2.5 py-1 rounded-lg border font-semibold capitalize disabled:opacity-40 ${
+                            nextStatus === 'suspended'
+                              ? 'border-[#E34B5B]/30 text-[#E34B5B]'
+                              : nextStatus === 'flagged'
+                                ? 'border-[#F5A623]/40 text-[#b46900]'
+                                : 'border-[#16A36A]/30 text-[#16A36A]'
+                          }`}
+                        >
+                          {nextStatus}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
 
-      {/* 2. Quiz Management */}
+      {/* 2. Quiz Management + Quiz Attempts */}
       {section === 'quiz' && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <form onSubmit={handleAddQuestion} className="lg:col-span-5 glass-surface rounded-3xl p-6 space-y-3">
-            <h3 className="text-base font-bold text-[#0B1F45]">Add Quiz Question</h3>
-            <select
-              value={qCat}
-              onChange={(e) => setQCat(e.target.value)}
-              className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 text-xs"
-            >
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <div className="grid grid-cols-2 gap-2">
+        <div className="space-y-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <form onSubmit={handleAddQuestion} className="lg:col-span-5 glass-surface rounded-3xl p-6 space-y-3">
+              <h3 className="text-base font-bold text-[#0B1F45]">Add Quiz Question</h3>
               <select
-                value={qDiff}
-                onChange={(e) => setQDiff(e.target.value as QuizDifficulty)}
-                className="h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 text-xs"
+                value={qCat}
+                onChange={(e) => setQCat(e.target.value)}
+                className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 text-xs"
               >
-                <option value="easy">Easy</option>
-                <option value="medium">Medium</option>
-                <option value="hard">Hard</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
               </select>
-              <input
-                type="number"
-                value={qPoints}
-                onChange={(e) => setQPoints(Number(e.target.value))}
-                min={5}
-                max={200}
-                className="h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 text-xs font-mono"
-              />
-            </div>
-            <input
-              type="text"
-              required
-              value={qPrompt}
-              onChange={(e) => setQPrompt(e.target.value)}
-              placeholder="Question prompt (English)"
-              className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 text-xs"
-            />
-            <input
-              type="text"
-              value={qPromptBn}
-              onChange={(e) => setQPromptBn(e.target.value)}
-              placeholder="Question prompt (Bangla optional)"
-              className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 text-xs"
-            />
-            <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-2 gap-2">
+                <select
+                  value={qDiff}
+                  onChange={(e) => setQDiff(e.target.value as QuizDifficulty)}
+                  className="h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 text-xs"
+                >
+                  <option value="easy">Easy</option>
+                  <option value="medium">Medium</option>
+                  <option value="hard">Hard</option>
+                </select>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={qPoints}
+                  onChange={(e) => setQPoints(Number(e.target.value))}
+                  min={0.01}
+                  max={50}
+                  className="h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 text-xs font-mono"
+                />
+              </div>
               <input
                 type="text"
                 required
-                value={qOpt0}
-                onChange={(e) => setQOpt0(e.target.value)}
-                placeholder="Option 1"
-                className="h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 text-xs"
+                value={qPrompt}
+                onChange={(e) => setQPrompt(e.target.value)}
+                placeholder="Question prompt (English)"
+                className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 text-xs"
               />
               <input
                 type="text"
-                required
-                value={qOpt1}
-                onChange={(e) => setQOpt1(e.target.value)}
-                placeholder="Option 2"
-                className="h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 text-xs"
+                value={qPromptBn}
+                onChange={(e) => setQPromptBn(e.target.value)}
+                placeholder="Question prompt (Bangla optional)"
+                className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 text-xs"
               />
-              <input
-                type="text"
-                value={qOpt2}
-                onChange={(e) => setQOpt2(e.target.value)}
-                placeholder="Option 3"
-                className="h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 text-xs"
-              />
-              <input
-                type="text"
-                value={qOpt3}
-                onChange={(e) => setQOpt3(e.target.value)}
-                placeholder="Option 4"
-                className="h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 text-xs"
-              />
-            </div>
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-semibold text-[#0B1F45]/70">Correct Answer Index:</span>
-              <select
-                value={qCorrect}
-                onChange={(e) => setQCorrect(Number(e.target.value))}
-                className="h-9 px-3 rounded-lg bg-white border border-[#174EA6]/15"
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  required
+                  value={qOpt0}
+                  onChange={(e) => setQOpt0(e.target.value)}
+                  placeholder="Option 1"
+                  className="h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 text-xs"
+                />
+                <input
+                  type="text"
+                  required
+                  value={qOpt1}
+                  onChange={(e) => setQOpt1(e.target.value)}
+                  placeholder="Option 2"
+                  className="h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 text-xs"
+                />
+                <input
+                  type="text"
+                  value={qOpt2}
+                  onChange={(e) => setQOpt2(e.target.value)}
+                  placeholder="Option 3"
+                  className="h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 text-xs"
+                />
+                <input
+                  type="text"
+                  value={qOpt3}
+                  onChange={(e) => setQOpt3(e.target.value)}
+                  placeholder="Option 4"
+                  className="h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 text-xs"
+                />
+              </div>
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-[#0B1F45]/70">Correct Answer Index:</span>
+                <select
+                  value={qCorrect}
+                  onChange={(e) => setQCorrect(Number(e.target.value))}
+                  className="h-9 px-3 rounded-lg bg-white border border-[#174EA6]/15"
+                >
+                  <option value={0}>Option 1</option>
+                  <option value={1}>Option 2</option>
+                  <option value={2}>Option 3</option>
+                  <option value={3}>Option 4</option>
+                </select>
+              </div>
+              <button
+                type="submit"
+                className="w-full h-11 rounded-xl glossy-primary-btn text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
               >
-                <option value={0}>Option 1</option>
-                <option value={1}>Option 2</option>
-                <option value={2}>Option 3</option>
-                <option value={3}>Option 4</option>
-              </select>
+                <Plus className="w-4 h-4" />
+                Save Question
+              </button>
+            </form>
+
+            <div className="lg:col-span-7 glass-surface rounded-3xl overflow-hidden">
+              <div className="px-6 py-4 border-b border-[#174EA6]/10 font-bold text-sm text-[#0B1F45]">
+                Active Quiz Questions ({challenges.length})
+              </div>
+              <div className="divide-y divide-[#174EA6]/8 max-h-[420px] overflow-y-auto">
+                {challenges.map((c) => (
+                  <div key={c.id} className="px-6 py-3.5 flex items-center justify-between gap-4 text-xs">
+                    <div>
+                      <div className="font-semibold text-[#0B1F45]">{c.prompt}</div>
+                      <div className="text-[#0B1F45]/55">
+                        {c.difficulty} · +{formatPointsX100(c.points_x100)} pts · {c.timeLimitSec}s
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await adminDeleteQuizChallenge(c.id);
+                        setFeedback({ ok: res.ok, text: res.message });
+                      }}
+                      className="min-w-[36px] min-h-[36px] rounded-lg text-[#E34B5B] hover:bg-[#E34B5B]/10 flex items-center justify-center"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))}
+              </div>
             </div>
+          </div>
+
+          <div className="glass-surface rounded-3xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-[#174EA6]/10 font-bold text-sm text-[#0B1F45]">
+              Quiz Reward Attempt Records ({quizAttempts.length})
+            </div>
+            <div className="divide-y divide-[#174EA6]/8">
+              {quizAttempts.length === 0 ? (
+                <div className="p-6 text-xs text-[#0B1F45]/60">No quiz attempts recorded.</div>
+              ) : (
+                quizAttempts.map((a) => (
+                  <div key={a.attemptId} className="px-6 py-3 flex items-center justify-between gap-4 text-xs">
+                    <div>
+                      <div className="font-semibold text-[#0B1F45]">{a.questionPrompt}</div>
+                      <div className="font-mono text-[#0B1F45]/55">
+                        {a.attemptId} · UID {a.userId} · {new Date(a.createdAt).toLocaleString()}
+                      </div>
+                    </div>
+                    <span className={`font-mono font-bold tabular-nums ${a.isCorrect ? 'text-[#16A36A]' : 'text-[#E34B5B]'}`}>
+                      {a.isCorrect ? `+${formatPointsX100(a.pointsAwarded_x100)} pts` : '0 pts'}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 3, 4, 5, 15: Reward Videos, Check-in, Referrals, Economy Settings */}
+      {(section === 'ads' || section === 'checkin' || section === 'referral' || section === 'settings') && (
+        <div className="space-y-6">
+          <form onSubmit={(e) => handleSaveSettings(e)} className="glass-surface rounded-3xl p-6 space-y-5">
+            <h3 className="text-base font-bold text-[#0B1F45]">
+              Server-Validated Reward Rates &amp; Economy Parameters
+            </h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
+              <div>
+                <label className="block font-semibold text-[#0B1F45]/75 mb-1">Quiz Correct (pts)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={fromPointsX100(draftSettings.quizPointsPerCorrect_x100)}
+                  onChange={(e) =>
+                    setDraftSettings({
+                      ...draftSettings,
+                      quizPointsPerCorrect_x100: toPointsX100(Number(e.target.value)),
+                    })
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#0B1F45]/75 mb-1">Daily Quiz Limit</label>
+                <input
+                  type="number"
+                  value={draftSettings.dailyQuizLimit}
+                  onChange={(e) =>
+                    setDraftSettings({ ...draftSettings, dailyQuizLimit: Number(e.target.value) })
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#0B1F45]/75 mb-1">Reward Video (pts/video)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={fromPointsX100(draftSettings.adPointsPerCompletion_x100)}
+                  onChange={(e) =>
+                    setDraftSettings({
+                      ...draftSettings,
+                      adPointsPerCompletion_x100: toPointsX100(Number(e.target.value)),
+                    })
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#0B1F45]/75 mb-1">Daily Video Ad Limit</label>
+                <input
+                  type="number"
+                  value={draftSettings.dailyAdLimit}
+                  onChange={(e) =>
+                    setDraftSettings({ ...draftSettings, dailyAdLimit: Number(e.target.value) })
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#0B1F45]/75 mb-1">Daily Video Max (pts)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={fromPointsX100(draftSettings.adDailyMaxPoints_x100)}
+                  onChange={(e) =>
+                    setDraftSettings({
+                      ...draftSettings,
+                      adDailyMaxPoints_x100: toPointsX100(Number(e.target.value)),
+                    })
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#0B1F45]/75 mb-1">Referral Bonus (pts)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={fromPointsX100(draftSettings.referralRewardPoints_x100)}
+                  onChange={(e) =>
+                    setDraftSettings({
+                      ...draftSettings,
+                      referralRewardPoints_x100: toPointsX100(Number(e.target.value)),
+                    })
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#0B1F45]/75 mb-1">Referral Threshold (pts)</label>
+                <input
+                  type="number"
+                  step="1"
+                  value={fromPointsX100(draftSettings.referralQualificationThreshold_x100)}
+                  onChange={(e) =>
+                    setDraftSettings({
+                      ...draftSettings,
+                      referralQualificationThreshold_x100: toPointsX100(Number(e.target.value)),
+                    })
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#0B1F45]/75 mb-1">Social Video (pts / 500 views)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={fromPointsX100(draftSettings.socialPointsPer500Views_x100)}
+                  onChange={(e) =>
+                    setDraftSettings({
+                      ...draftSettings,
+                      socialPointsPer500Views_x100: toPointsX100(Number(e.target.value)),
+                    })
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#0B1F45]/75 mb-1">Daily Check-in (pts)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={fromPointsX100(draftSettings.checkinDailyPoints_x100)}
+                  onChange={(e) =>
+                    setDraftSettings({
+                      ...draftSettings,
+                      checkinDailyPoints_x100: toPointsX100(Number(e.target.value)),
+                    })
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#0B1F45]/75 mb-1">Weekly Check-in Bonus (pts)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={fromPointsX100(draftSettings.checkinWeeklyBonus_x100)}
+                  onChange={(e) =>
+                    setDraftSettings({
+                      ...draftSettings,
+                      checkinWeeklyBonus_x100: toPointsX100(Number(e.target.value)),
+                    })
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#0B1F45]/75 mb-1">Monthly Check-in Bonus (pts)</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  value={fromPointsX100(draftSettings.checkinMonthlyBonus_x100)}
+                  onChange={(e) =>
+                    setDraftSettings({
+                      ...draftSettings,
+                      checkinMonthlyBonus_x100: toPointsX100(Number(e.target.value)),
+                    })
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#0B1F45]/75 mb-1">Min Redemption (pts)</label>
+                <input
+                  type="number"
+                  value={fromPointsX100(draftSettings.minRedemptionPoints_x100)}
+                  onChange={(e) =>
+                    setDraftSettings({
+                      ...draftSettings,
+                      minRedemptionPoints_x100: toPointsX100(Number(e.target.value)),
+                    })
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#0B1F45]/75 mb-1">Daily Earn Cap (pts)</label>
+                <input
+                  type="number"
+                  value={fromPointsX100(draftSettings.dailyEarnCapPoints_x100)}
+                  onChange={(e) =>
+                    setDraftSettings({
+                      ...draftSettings,
+                      dailyEarnCapPoints_x100: toPointsX100(Number(e.target.value)),
+                    })
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-[#0B1F45]/75 mb-1">BDT per 100 Points</label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  value={draftSettings.conversionRateBdtPer100Pts}
+                  onChange={(e) =>
+                    setDraftSettings({
+                      ...draftSettings,
+                      conversionRateBdtPer100Pts: Number(e.target.value),
+                    })
+                  }
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
+                />
+                <div className="text-[11px] text-[#0B1F45]/55 mt-1 tabular-nums">
+                  100 pts = {formatBdtAmount(draftSettings.conversionRateBdtPer100Pts || 0.5, true)} · 10,000 pts ={' '}
+                  {formatBdtAmount((draftSettings.conversionRateBdtPer100Pts || 0.5) * 100, true)}
+                </div>
+              </div>
+            </div>
+
             <button
               type="submit"
-              className="w-full h-11 rounded-xl glossy-primary-btn text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+              className="min-h-[42px] px-6 py-2 rounded-xl glossy-primary-btn text-white text-xs font-semibold"
             >
-              <Plus className="w-4 h-4" />
-              Save Question
+              Save Settings &amp; Write Audit Log
             </button>
           </form>
 
-          <div className="lg:col-span-7 glass-surface rounded-3xl overflow-hidden">
+          {section === 'ads' && (
+            <div className="glass-surface rounded-3xl overflow-hidden">
+              <div className="px-6 py-4 border-b border-[#174EA6]/10 font-bold text-sm text-[#0B1F45]">
+                Verified Reward Video Completion Records ({adRewardRecords.length})
+              </div>
+              <div className="divide-y divide-[#174EA6]/8">
+                {adRewardRecords.length === 0 ? (
+                  <div className="p-6 text-xs text-[#0B1F45]/60">No verified SSV ad completion records yet.</div>
+                ) : (
+                  adRewardRecords.map((rec) => (
+                    <div key={rec.recordId} className="px-6 py-3.5 flex items-center justify-between gap-4 text-xs">
+                      <div>
+                        <div className="font-semibold text-[#0B1F45]">
+                          {rec.provider} · {rec.placementId} · UID {rec.userId}
+                        </div>
+                        <div className="font-mono text-[#0B1F45]/55">
+                          {rec.providerTransactionId} · {rec.dhakaDate}
+                        </div>
+                      </div>
+                      <span className="font-mono font-bold text-[#16A36A] tabular-nums">
+                        +{formatPointsX100(rec.rewardPoints_x100)} pts ({rec.status})
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {section === 'referral' && (
+            <div className="glass-surface rounded-3xl overflow-hidden">
+              <div className="px-6 py-4 border-b border-[#174EA6]/10 font-bold text-sm text-[#0B1F45]">
+                Referral Qualification &amp; Bonus Records ({referrals.length})
+              </div>
+              <div className="divide-y divide-[#174EA6]/8">
+                {referrals.length === 0 ? (
+                  <div className="p-6 text-xs text-[#0B1F45]/60">No referral records yet.</div>
+                ) : (
+                  referrals.map((r) => (
+                    <div key={r.referralId} className="px-6 py-3.5 flex items-center justify-between gap-4 text-xs">
+                      <div>
+                        <div className="font-semibold text-[#0B1F45]">
+                          {r.referredName} ({r.referredEmailMasked}) · Code {r.referralCode}
+                        </div>
+                        <div className="text-[#0B1F45]/55">
+                          Qualifying: {formatPointsX100(r.qualifyingPoints_x100)} /{' '}
+                          {formatPointsX100(r.qualificationThreshold_x100)} pts · {r.qualificationReason}
+                        </div>
+                      </div>
+                      <span className="font-mono font-bold uppercase text-[#174EA6] shrink-0">
+                        {r.status} · {r.status === 'rewarded' ? `+${formatPointsX100(r.rewardPoints_x100)} pts` : '0 pts'}
+                      </span>
+                    </div>
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 6. Social Video Platform Controls & Automated View Verification Records (Zero Manual Approval Workflow) */}
+      {section === 'social' && (
+        <div className="space-y-6">
+          <div className="glass-surface rounded-3xl p-6 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-[#0B1F45]">Social Video Platform Controls</h3>
+                <p className="text-xs text-[#0B1F45]/60">
+                  Automated API verification only (30 pts per 500 eligible views). No manual admin approval workflow.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleSaveSettings()}
+                className="min-h-[38px] px-4 py-1.5 rounded-xl glossy-primary-btn text-white text-xs font-semibold"
+              >
+                Save Platform Rules
+              </button>
+            </div>
+            <div className="divide-y divide-[#174EA6]/10">
+              {draftSettings.socialPlatforms.map((p) => (
+                <div key={p.platform} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
+                  <div className="max-w-xl">
+                    <div className="font-bold text-sm text-[#0B1F45]">{p.label}</div>
+                    <p className="text-[#0B1F45]/65 mt-0.5">{p.policySummary}</p>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => toggleSocialPlatform(p.platform, 'enabled')}
+                      className={`min-h-[36px] px-3 py-1.5 rounded-xl font-semibold border ${
+                        p.enabled
+                          ? 'bg-[#16A36A]/10 text-[#16A36A] border-[#16A36A]/25'
+                          : 'bg-[#E34B5B]/10 text-[#E34B5B] border-[#E34B5B]/25'
+                      }`}
+                    >
+                      {p.enabled ? 'Enabled' : 'Disabled'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => toggleSocialPlatform(p.platform, 'verificationSupported')}
+                      className={`min-h-[36px] px-3 py-1.5 rounded-xl font-semibold border ${
+                        p.verificationSupported
+                          ? 'bg-[#EAF1FC] text-[#174EA6] border-[#174EA6]/25'
+                          : 'bg-white text-[#0B1F45]/60 border-[#174EA6]/15'
+                      }`}
+                    >
+                      {p.verificationSupported ? 'Verification On' : 'Preview Only'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="glass-surface rounded-3xl overflow-hidden">
             <div className="px-6 py-4 border-b border-[#174EA6]/10 font-bold text-sm text-[#0B1F45]">
-              Active Quiz Questions ({challenges.length})
+              Social Video Submissions &amp; Verified Snapshots ({socialVideos.length} videos · {socialSnapshots.length} snapshots)
             </div>
             <div className="divide-y divide-[#174EA6]/8">
-              {challenges.map((c) => (
-                <div key={c.id} className="px-6 py-3.5 flex items-center justify-between gap-4 text-xs">
+              {socialVideos.map((v) => (
+                <div key={v.submissionId} className="px-6 py-3.5 flex items-center justify-between gap-4 text-xs">
                   <div>
-                    <div className="font-semibold text-[#0B1F45]">{c.prompt}</div>
-                    <div className="text-[#0B1F45]/55">
-                      {c.difficulty} · +{c.points} pts · {c.timeLimitSec}s
+                    <div className="font-semibold text-[#0B1F45]">
+                      {v.platform.toUpperCase()} · {v.title} ({v.videoId})
+                    </div>
+                    <div className="font-mono text-[#0B1F45]/55">
+                      UID {v.userId} · Views: {v.verifiedViews.toLocaleString()} · Milestones: {v.rewardedMilestones} · Remainder: {v.remainderViews} · Mode: {v.verificationMode}
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      const res = await adminDeleteQuizChallenge(c.id);
-                      setFeedback({ ok: res.ok, text: res.message });
-                    }}
-                    className="min-w-[36px] min-h-[36px] rounded-lg text-[#E34B5B] hover:bg-[#E34B5B]/10 flex items-center justify-center"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <span className="font-mono font-bold text-[#16A36A] tabular-nums shrink-0">
+                    +{formatPointsX100(v.pointsEarned_x100)} pts
+                  </span>
                 </div>
               ))}
             </div>
@@ -435,194 +1021,65 @@ export const AdminDashboardView: React.FC = () => {
         </div>
       )}
 
-      {/* 3, 4, 5, 15: Ads, Check-in, Referral, Economy Settings */}
-      {(section === 'ads' || section === 'checkin' || section === 'referral' || section === 'settings') && (
-        <form onSubmit={handleSaveSettings} className="glass-surface rounded-3xl p-6 space-y-5">
-          <h3 className="text-base font-bold text-[#0B1F45]">
-            Configurable Reward &amp; Economy Parameters
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 text-xs">
-            <div>
-              <label className="block font-semibold text-[#0B1F45]/75 mb-1">BDT per 100 Points</label>
-              <input
-                type="number"
-                value={draftSettings.conversionRateBdtPer100Pts}
-                onChange={(e) =>
-                  setDraftSettings({ ...draftSettings, conversionRateBdtPer100Pts: Number(e.target.value) })
-                }
-                className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-[#0B1F45]/75 mb-1">Min Redemption (pts)</label>
-              <input
-                type="number"
-                value={draftSettings.minRedemptionPoints}
-                onChange={(e) =>
-                  setDraftSettings({ ...draftSettings, minRedemptionPoints: Number(e.target.value) })
-                }
-                className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-[#0B1F45]/75 mb-1">Daily Earn Cap (pts)</label>
-              <input
-                type="number"
-                value={draftSettings.dailyEarnCapPoints}
-                onChange={(e) =>
-                  setDraftSettings({ ...draftSettings, dailyEarnCapPoints: Number(e.target.value) })
-                }
-                className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-[#0B1F45]/75 mb-1">Daily Quiz Limit</label>
-              <input
-                type="number"
-                value={draftSettings.dailyQuizLimit}
-                onChange={(e) =>
-                  setDraftSettings({ ...draftSettings, dailyQuizLimit: Number(e.target.value) })
-                }
-                className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-[#0B1F45]/75 mb-1">Daily Ad Limit</label>
-              <input
-                type="number"
-                value={draftSettings.dailyAdLimit}
-                onChange={(e) =>
-                  setDraftSettings({ ...draftSettings, dailyAdLimit: Number(e.target.value) })
-                }
-                className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-[#0B1F45]/75 mb-1">Points per Verified Ad</label>
-              <input
-                type="number"
-                value={draftSettings.adPointsPerCompletion}
-                onChange={(e) =>
-                  setDraftSettings({ ...draftSettings, adPointsPerCompletion: Number(e.target.value) })
-                }
-                className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-[#0B1F45]/75 mb-1">Daily Check-in (pts)</label>
-              <input
-                type="number"
-                value={draftSettings.checkinDailyPoints}
-                onChange={(e) =>
-                  setDraftSettings({ ...draftSettings, checkinDailyPoints: Number(e.target.value) })
-                }
-                className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-[#0B1F45]/75 mb-1">Weekly Check-in Bonus</label>
-              <input
-                type="number"
-                value={draftSettings.checkinWeeklyBonus}
-                onChange={(e) =>
-                  setDraftSettings({ ...draftSettings, checkinWeeklyBonus: Number(e.target.value) })
-                }
-                className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
-              />
-            </div>
-            <div>
-              <label className="block font-semibold text-[#0B1F45]/75 mb-1">Referral Reward (pts)</label>
-              <input
-                type="number"
-                value={draftSettings.referralRewardPoints}
-                onChange={(e) =>
-                  setDraftSettings({ ...draftSettings, referralRewardPoints: Number(e.target.value) })
-                }
-                className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            className="min-h-[42px] px-6 py-2 rounded-xl glossy-primary-btn text-white text-xs font-semibold"
-          >
-            Save Settings
-          </button>
-        </form>
-      )}
-
-      {/* 6. Social Video Platform Settings */}
-      {section === 'social' && (
-        <div className="glass-surface rounded-3xl p-6 space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-bold text-[#0B1F45]">Social Video Platform Controls</h3>
-            <button
-              type="button"
-              onClick={() => handleSaveSettings()}
-              className="min-h-[38px] px-4 py-1.5 rounded-xl glossy-primary-btn text-white text-xs font-semibold"
-            >
-              Save Platform Rules
-            </button>
-          </div>
-          <div className="divide-y divide-[#174EA6]/10">
-            {draftSettings.socialPlatforms.map((p) => (
-              <div key={p.platform} className="py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs">
-                <div className="max-w-xl">
-                  <div className="font-bold text-sm text-[#0B1F45]">{p.label}</div>
-                  <p className="text-[#0B1F45]/65 mt-0.5">{p.policySummary}</p>
-                </div>
-                <div className="flex items-center gap-3 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => toggleSocialPlatform(p.platform, 'enabled')}
-                    className={`min-h-[36px] px-3 py-1.5 rounded-xl font-semibold border ${
-                      p.enabled
-                        ? 'bg-[#16A36A]/10 text-[#16A36A] border-[#16A36A]/25'
-                        : 'bg-[#E34B5B]/10 text-[#E34B5B] border-[#E34B5B]/25'
-                    }`}
-                  >
-                    {p.enabled ? 'Enabled' : 'Disabled'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => toggleSocialPlatform(p.platform, 'verificationSupported')}
-                    className={`min-h-[36px] px-3 py-1.5 rounded-xl font-semibold border ${
-                      p.verificationSupported
-                        ? 'bg-[#EAF1FC] text-[#174EA6] border-[#174EA6]/25'
-                        : 'bg-white text-[#0B1F45]/60 border-[#174EA6]/15'
-                    }`}
-                  >
-                    {p.verificationSupported ? 'Verification On' : 'Preview Only'}
-                  </button>
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* 7. Campaigns */}
+      {/* 7. Campaigns + Individual Enable/Disable Toggles */}
       {section === 'campaigns' && (
-        <div className="glass-surface rounded-3xl overflow-hidden">
-          <div className="px-6 py-4 border-b border-[#174EA6]/10 font-bold text-sm text-[#0B1F45]">
-            Budget-Capped Reward Campaigns
+        <div className="space-y-6">
+          <div className="glass-surface rounded-3xl p-6 space-y-4">
+            <h3 className="text-base font-bold text-[#0B1F45]">Individual Reward Campaign Toggles</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+              {(
+                [
+                  { key: 'quiz', label: 'Quiz Challenge' },
+                  { key: 'ads', label: 'Reward Video Ads' },
+                  { key: 'referral', label: 'Referral Rewards' },
+                  { key: 'social', label: 'Social Video Sharing' },
+                  { key: 'checkin', label: 'Daily Check-in' },
+                ] as const
+              ).map((item) => {
+                const enabled = draftSettings.campaignToggles[item.key];
+                return (
+                  <button
+                    key={item.key}
+                    type="button"
+                    onClick={() => handleToggleCampaign(item.key)}
+                    className={`p-4 rounded-2xl border text-left transition-all ${
+                      enabled
+                        ? 'bg-[#16A36A]/10 border-[#16A36A]/30 text-[#0B1F45]'
+                        : 'bg-[#E34B5B]/10 border-[#E34B5B]/30 text-[#0B1F45]'
+                    }`}
+                  >
+                    <div className="font-bold mb-1">{item.label}</div>
+                    <div className={`font-semibold ${enabled ? 'text-[#16A36A]' : 'text-[#E34B5B]'}`}>
+                      {enabled ? 'Enabled (Click to Pause)' : 'Disabled (Click to Enable)'}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
-          <div className="divide-y divide-[#174EA6]/8">
-            {campaigns.map((c) => (
-              <div key={c.id} className="px-6 py-4 flex items-center justify-between text-xs">
-                <div>
-                  <div className="font-bold text-[#0B1F45]">{c.title}</div>
-                  <div className="text-[#0B1F45]/60 capitalize">{c.type} campaign</div>
-                </div>
-                <div className="text-right font-mono tabular-nums">
-                  <div className="font-bold text-[#174EA6]">
-                    {c.issuedPoints.toLocaleString()} / {c.totalBudgetPoints.toLocaleString()} pts
+
+          <div className="glass-surface rounded-3xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-[#174EA6]/10 font-bold text-sm text-[#0B1F45]">
+              Budget-Capped Reward Campaigns
+            </div>
+            <div className="divide-y divide-[#174EA6]/8">
+              {campaigns.map((c) => (
+                <div key={c.id} className="px-6 py-4 flex items-center justify-between text-xs">
+                  <div>
+                    <div className="font-bold text-[#0B1F45]">{c.title}</div>
+                    <div className="text-[#0B1F45]/60 capitalize">{c.type} campaign</div>
                   </div>
-                  <div className="text-[#16A36A]">{c.active ? 'Active' : 'Paused'}</div>
+                  <div className="text-right font-mono tabular-nums">
+                    <div className="font-bold text-[#174EA6]">
+                      {formatPointsX100(c.issuedPoints_x100)} / {formatPointsX100(c.totalBudgetPoints_x100)} pts
+                    </div>
+                    <div className={draftSettings.campaignToggles[c.type] ? 'text-[#16A36A]' : 'text-[#E34B5B]'}>
+                      {draftSettings.campaignToggles[c.type] ? 'Active' : 'Paused'}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         </div>
       )}
@@ -638,10 +1095,11 @@ export const AdminDashboardView: React.FC = () => {
               <div key={tx.transactionId} className="px-6 py-3 flex items-center justify-between text-xs">
                 <div>
                   <span className="font-mono font-bold mr-2">{tx.transactionId}</span>
+                  <span className="font-mono text-[#174EA6] mr-2">[{tx.type}]</span>
                   <span>{tx.description}</span>
                 </div>
                 <span className="font-mono font-bold tabular-nums">
-                  {tx.pointsAmount >= 0 ? `+${tx.pointsAmount}` : tx.pointsAmount} pts ({tx.status})
+                  {formatPointsX100(tx.points_x100, { signed: true })} pts ({tx.status})
                 </span>
               </div>
             ))}
@@ -663,7 +1121,7 @@ export const AdminDashboardView: React.FC = () => {
                     {r.operator} · ৳{r.amountBdt} ({r.phoneNumber})
                   </div>
                   <div className="font-mono text-[#0B1F45]/60">
-                    {r.requestId} · {r.pointsRequired} pts · Status: {r.status}
+                    {r.requestId} · {formatPointsX100(r.pointsRequired_x100)} pts · Status: {r.status}
                   </div>
                 </div>
                 {r.status === 'pending' && (
@@ -711,14 +1169,14 @@ export const AdminDashboardView: React.FC = () => {
                   <div>
                     <div className="font-bold text-[#0B1F45]">{g.title}</div>
                     <div className="text-[#0B1F45]/60">
-                      {g.category} · {g.pointsRequired} pts · Stock: {g.stockCount}
+                      {g.category} · {formatPointsX100(g.pointsRequired_x100)} pts · Stock: {g.stockCount}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={async () => {
-                        const res = await adminUpdateGiftCardStock(g.id, g.stockCount + 5, g.pointsRequired, g.active);
+                        const res = await adminUpdateGiftCardStock(g.id, g.stockCount + 5, g.pointsRequired_x100, g.active);
                         setFeedback({ ok: res.ok, text: res.message });
                       }}
                       className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#EAF1FC] text-[#174EA6] font-semibold"
@@ -728,7 +1186,7 @@ export const AdminDashboardView: React.FC = () => {
                     <button
                       type="button"
                       onClick={async () => {
-                        const res = await adminUpdateGiftCardStock(g.id, g.stockCount, g.pointsRequired, !g.active);
+                        const res = await adminUpdateGiftCardStock(g.id, g.stockCount, g.pointsRequired_x100, !g.active);
                         setFeedback({ ok: res.ok, text: res.message });
                       }}
                       className="min-h-[36px] px-3 py-1.5 rounded-xl border border-[#174EA6]/20 font-semibold"
@@ -818,34 +1276,103 @@ export const AdminDashboardView: React.FC = () => {
 
       {/* 14. Notifications & Admin Audit Logs */}
       {section === 'notifications' && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="glass-surface rounded-3xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-[#174EA6]/10 font-bold text-sm text-[#0B1F45]">
-              Admin Activity Audit Log
+        <div className="space-y-6">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const res = await adminSendNotification({
+                userId: notifUserId.trim(),
+                title: notifTitle.trim(),
+                body: notifBody.trim(),
+                type: notifType,
+              });
+              setFeedback({ ok: res.ok, text: res.message });
+              if (res.ok) {
+                setNotifTitle('');
+                setNotifBody('');
+              }
+            }}
+            className="glass-surface rounded-3xl p-6 space-y-4"
+          >
+            <h3 className="text-base font-bold text-[#0B1F45]">Send User Notification</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+              <input
+                type="text"
+                required
+                value={notifUserId}
+                onChange={(e) => setNotifUserId(e.target.value)}
+                placeholder="Target UID"
+                className="h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
+              />
+              <input
+                type="text"
+                required
+                value={notifTitle}
+                onChange={(e) => setNotifTitle(e.target.value)}
+                placeholder="Notification title"
+                className="h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15"
+              />
+              <select
+                value={notifType}
+                onChange={(e) =>
+                  setNotifType(e.target.value as 'reward' | 'redemption' | 'system' | 'security')
+                }
+                className="h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15"
+              >
+                <option value="system">System</option>
+                <option value="reward">Reward</option>
+                <option value="redemption">Redemption</option>
+                <option value="security">Security</option>
+              </select>
             </div>
-            <div className="divide-y divide-[#174EA6]/8">
-              {auditLogs.map((log) => (
-                <div key={log.logId} className="px-6 py-3.5 text-xs">
-                  <div className="font-bold text-[#0B1F45]">
-                    {log.action} · {log.targetPath}
-                  </div>
-                  <div className="text-[#0B1F45]/65 mt-0.5">{log.summary}</div>
-                </div>
-              ))}
+            <div className="flex flex-col sm:flex-row gap-3 text-xs">
+              <input
+                type="text"
+                required
+                value={notifBody}
+                onChange={(e) => setNotifBody(e.target.value)}
+                placeholder="Notification message"
+                className="flex-1 h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15"
+              />
+              <button
+                type="submit"
+                className="h-10 px-5 rounded-xl glossy-primary-btn text-white font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap"
+              >
+                <Send className="w-3.5 h-3.5" />
+                Send Alert
+              </button>
             </div>
-          </div>
+          </form>
 
-          <div className="glass-surface rounded-3xl overflow-hidden">
-            <div className="px-6 py-4 border-b border-[#174EA6]/10 font-bold text-sm text-[#0B1F45]">
-              User Notification Feed ({notifications.length})
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="glass-surface rounded-3xl overflow-hidden">
+              <div className="px-6 py-4 border-b border-[#174EA6]/10 font-bold text-sm text-[#0B1F45]">
+                Admin Activity Audit Log
+              </div>
+              <div className="divide-y divide-[#174EA6]/8">
+                {auditLogs.map((log) => (
+                  <div key={log.logId} className="px-6 py-3.5 text-xs">
+                    <div className="font-bold text-[#0B1F45]">
+                      {log.action} · {log.targetPath}
+                    </div>
+                    <div className="text-[#0B1F45]/65 mt-0.5">{log.summary}</div>
+                  </div>
+                ))}
+              </div>
             </div>
-            <div className="divide-y divide-[#174EA6]/8">
-              {notifications.map((n) => (
-                <div key={n.notificationId} className="px-6 py-3.5 text-xs">
-                  <div className="font-bold text-[#0B1F45]">{n.title}</div>
-                  <div className="text-[#0B1F45]/65 mt-0.5">{n.body}</div>
-                </div>
-              ))}
+
+            <div className="glass-surface rounded-3xl overflow-hidden">
+              <div className="px-6 py-4 border-b border-[#174EA6]/10 font-bold text-sm text-[#0B1F45]">
+                User Notification Feed ({notifications.length})
+              </div>
+              <div className="divide-y divide-[#174EA6]/8">
+                {notifications.map((n) => (
+                  <div key={n.notificationId} className="px-6 py-3.5 text-xs">
+                    <div className="font-bold text-[#0B1F45]">{n.title}</div>
+                    <div className="text-[#0B1F45]/65 mt-0.5">{n.body}</div>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
         </div>

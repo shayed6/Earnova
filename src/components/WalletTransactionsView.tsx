@@ -4,6 +4,12 @@ import { ArrowRight, Search, ShieldCheck, Wallet as WalletIcon } from 'lucide-re
 import { useLanguage } from '../context/LanguageContext';
 import { useRewards } from '../context/RewardsContext';
 import { TransactionType } from '../types/rewards';
+import {
+  formatBdtAmount,
+  formatPointsX100,
+  formatPointsX100AsBdt,
+  resolveEffectiveBdtPer100Pts,
+} from '../utils/points';
 
 export const WalletTransactionsView: React.FC<{ focusLedger?: boolean }> = ({ focusLedger = false }) => {
   const { language, t } = useLanguage();
@@ -18,13 +24,15 @@ export const WalletTransactionsView: React.FC<{ focusLedger?: boolean }> = ({ fo
       return (
         tx.transactionId.toLowerCase().includes(q) ||
         tx.referenceId.toLowerCase().includes(q) ||
+        tx.source.toLowerCase().includes(q) ||
         tx.description.toLowerCase().includes(q)
       );
     }
     return true;
   });
 
-  const bdtValue = ((wallet.availablePoints / 100) * settings.conversionRateBdtPer100Pts).toFixed(2);
+  const effectiveRate = resolveEffectiveBdtPer100Pts(settings.conversionRateBdtPer100Pts);
+  const bdtValue = formatPointsX100AsBdt(wallet.availablePoints_x100, effectiveRate);
 
   return (
     <div className="space-y-6">
@@ -36,7 +44,7 @@ export const WalletTransactionsView: React.FC<{ focusLedger?: boolean }> = ({ fo
           <p className="text-sm text-[#0B1F45]/65 mt-0.5">{t.wallet.subtitle}</p>
         </div>
         <Link
-          to="/redeem"
+          to="/rewards"
           className="min-h-[42px] px-5 py-2 rounded-xl glossy-primary-btn text-white text-xs font-semibold inline-flex items-center gap-2 whitespace-nowrap self-start"
         >
           {t.nav.redeem}
@@ -48,23 +56,33 @@ export const WalletTransactionsView: React.FC<{ focusLedger?: boolean }> = ({ fo
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="glossy-navy-card rounded-2xl p-5 text-white">
           <div className="text-xs text-white/75 mb-1">{t.dashboard.availablePoints}</div>
-          <div className="text-2xl font-bold tabular-nums">{wallet.availablePoints.toLocaleString()}</div>
-          <div className="text-[11px] text-white/75 mt-1 tabular-nums">≈ {bdtValue} {t.common.bdt}</div>
+          <div className="text-2xl font-bold tabular-nums">
+            {formatPointsX100(wallet.availablePoints_x100)}
+          </div>
+          <div className="text-[11px] text-white/75 mt-1 tabular-nums">≈ ৳{bdtValue} {t.common.bdt}</div>
         </div>
         <div className="glass-surface rounded-2xl p-5">
           <div className="text-xs text-[#0B1F45]/60 mb-1">{t.dashboard.pendingPoints}</div>
-          <div className="text-2xl font-bold text-[#F5A623] tabular-nums">{wallet.pendingPoints.toLocaleString()}</div>
+          <div className="text-2xl font-bold text-[#F5A623] tabular-nums">
+            {formatPointsX100(wallet.pendingPoints_x100)}
+          </div>
           <div className="text-[11px] text-[#0B1F45]/50 mt-1">In verification / fulfillment</div>
         </div>
         <div className="glass-surface rounded-2xl p-5">
           <div className="text-xs text-[#0B1F45]/60 mb-1">{t.dashboard.redeemedPoints}</div>
-          <div className="text-2xl font-bold text-[#174EA6] tabular-nums">{wallet.redeemedPoints.toLocaleString()}</div>
+          <div className="text-2xl font-bold text-[#174EA6] tabular-nums">
+            {formatPointsX100(wallet.redeemedPoints_x100)}
+          </div>
           <div className="text-[11px] text-[#0B1F45]/50 mt-1">Completed payouts</div>
         </div>
         <div className="glass-surface rounded-2xl p-5">
           <div className="text-xs text-[#0B1F45]/60 mb-1">{t.dashboard.lifetimeEarned}</div>
-          <div className="text-2xl font-bold text-[#16A36A] tabular-nums">{wallet.lifetimeEarnedPoints.toLocaleString()}</div>
-          <div className="text-[11px] text-[#0B1F45]/50 mt-1">All verified credits</div>
+          <div className="text-2xl font-bold text-[#16A36A] tabular-nums">
+            {formatPointsX100(wallet.lifetimeEarnedPoints_x100)}
+          </div>
+          <div className="text-[11px] text-[#0B1F45]/50 mt-1 tabular-nums">
+            Qualifying (Referral): {formatPointsX100(wallet.qualifyingEarnedPoints_x100)} {t.common.pts}
+          </div>
         </div>
       </div>
 
@@ -74,7 +92,7 @@ export const WalletTransactionsView: React.FC<{ focusLedger?: boolean }> = ({ fo
           <span>{t.wallet.immutableNotice}</span>
         </div>
         <span className="font-mono tabular-nums">
-          {t.wallet.conversionRate}: 100 {t.common.pts} = {settings.conversionRateBdtPer100Pts} {t.common.bdt}
+          {t.wallet.conversionRate}: 100 {t.common.pts} = {formatBdtAmount(effectiveRate, true)} (1 {t.common.pts} = ৳{(effectiveRate / 100).toFixed(3)})
         </span>
       </div>
 
@@ -104,14 +122,13 @@ export const WalletTransactionsView: React.FC<{ focusLedger?: boolean }> = ({ fo
               className="h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 text-xs font-medium text-[#0B1F45] focus:outline-none focus:border-[#2878F0]"
             >
               <option value="all">All Types</option>
-              <option value="quiz_reward">Quiz Reward</option>
-              <option value="ad_reward">Ad Reward</option>
-              <option value="daily_checkin">Daily Check-in</option>
-              <option value="referral_reward">Referral Reward</option>
-              <option value="social_video_reward">Social Video Reward</option>
-              <option value="mobile_recharge">Mobile Recharge</option>
-              <option value="gift_card_redemption">Gift Card Redemption</option>
-              <option value="admin_adjustment">Admin Adjustment</option>
+              <option value="QUIZ_REWARD">QUIZ_REWARD</option>
+              <option value="REWARD_VIDEO">REWARD_VIDEO</option>
+              <option value="REFERRAL_REWARD">REFERRAL_REWARD</option>
+              <option value="SOCIAL_VIDEO_REWARD">SOCIAL_VIDEO_REWARD</option>
+              <option value="DAILY_CHECKIN">DAILY_CHECKIN</option>
+              <option value="REDEMPTION">REDEMPTION</option>
+              <option value="ADMIN_ADJUSTMENT">ADMIN_ADJUSTMENT</option>
             </select>
           </div>
         </div>
@@ -126,7 +143,7 @@ export const WalletTransactionsView: React.FC<{ focusLedger?: boolean }> = ({ fo
               <thead>
                 <tr className="border-b border-[#174EA6]/10 text-[11px] font-semibold text-[#0B1F45]/55">
                   <th className="py-3 px-6">Transaction ID</th>
-                  <th className="py-3 px-4">Type &amp; Description</th>
+                  <th className="py-3 px-4">Type, Source &amp; Description</th>
                   <th className="py-3 px-4">{t.common.reference}</th>
                   <th className="py-3 px-4">{t.common.status}</th>
                   <th className="py-3 px-4">{t.common.date}</th>
@@ -143,8 +160,12 @@ export const WalletTransactionsView: React.FC<{ focusLedger?: boolean }> = ({ fo
                       <div className="font-semibold text-[#0B1F45]">
                         {language === 'bn' && tx.descriptionBn ? tx.descriptionBn : tx.description}
                       </div>
-                      <div className="text-[11px] text-[#0B1F45]/55 capitalize">
-                        {tx.type.replace(/_/g, ' ')}
+                      <div className="flex flex-wrap items-center gap-1.5 mt-0.5 text-[11px] text-[#0B1F45]/60">
+                        <span className="font-mono font-semibold text-[#174EA6]">{tx.type}</span>
+                        <span>·</span>
+                        <span className="px-1.5 py-0.5 rounded bg-[#EAF1FC] text-[#174EA6] font-mono text-[10px]">
+                          {tx.source}
+                        </span>
                       </div>
                     </td>
                     <td className="py-3.5 px-4 font-mono text-[#0B1F45]/70 whitespace-nowrap">
@@ -168,10 +189,10 @@ export const WalletTransactionsView: React.FC<{ focusLedger?: boolean }> = ({ fo
                     </td>
                     <td
                       className={`py-3.5 px-6 text-right font-mono font-bold tabular-nums whitespace-nowrap ${
-                        tx.pointsAmount >= 0 ? 'text-[#16A36A]' : 'text-[#0B1F45]'
+                        tx.points_x100 >= 0 ? 'text-[#16A36A]' : 'text-[#0B1F45]'
                       }`}
                     >
-                      {tx.pointsAmount >= 0 ? `+${tx.pointsAmount}` : tx.pointsAmount} {t.common.pts}
+                      {formatPointsX100(tx.points_x100, { signed: true })} {t.common.pts}
                     </td>
                   </tr>
                 ))}
