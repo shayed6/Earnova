@@ -1,0 +1,8 @@
+{
+  "name": "CrestPoints Rewards",
+  "description": "Premium Crystal White & Deep Blue Rewards and Earn Points platform for Bangladesh and international markets with Quiz Challenge, Daily Check-in, Social Video Tracking, Referral Rewards, Mobile Recharge, and Gift Card Store.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

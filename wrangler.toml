@@ -1,0 +1,35 @@
+name = "crestpoints-rewards"
+main = "workers/src/index.ts"
+compatibility_date = "2025-05-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Serve Vite static build (dist/) via Cloudflare Workers Static Assets with SPA fallback
+[assets]
+directory = "./dist"
+not_found_handling = "single-page-application"
+binding = "ASSETS"
+run_worker_first = ["/api/*"]
+
+[vars]
+ENVIRONMENT = "production"
+FIREBASE_PROJECT_ID = "isometric-hub-3c62s"
+FIRESTORE_DATABASE_ID = "ai-studio-20cc26bf-c85e-498e-a146-465915c36306"
+ALLOWED_ORIGINS = "https://crestpoints.pages.dev,https://ais-dev-42jktaeikb7fkwviwxqrsr-764349238795.asia-northeast1.run.app,http://localhost:3000"
+
+[env.preview]
+name = "crestpoints-rewards-preview"
+[env.preview.vars]
+ENVIRONMENT = "preview"
+FIREBASE_PROJECT_ID = "isometric-hub-3c62s"
+FIRESTORE_DATABASE_ID = "ai-studio-20cc26bf-c85e-498e-a146-465915c36306"
+
+# Optional Cron Trigger (runs every 6 hours within Cloudflare Workers free tier)
+[triggers]
+crons = ["0 */6 * * *"]
+
+# Required Cloudflare Secrets (configure via `wrangler secret put <NAME>`):
+# - FIREBASE_SA_CLIENT_EMAIL
+# - FIREBASE_SA_PRIVATE_KEY
+# - TURNSTILE_SECRET_KEY (optional)
+# - YOUTUBE_DATA_API_KEY (optional)
+# - AD_PROVIDER_HMAC_SECRET (optional)
