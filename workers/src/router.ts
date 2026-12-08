@@ -3,24 +3,36 @@ import { checkRateLimit } from './security/rateLimit';
 import { verifyTurnstileToken } from './security/turnstile';
 import { FirestoreRestClient, FirestoreStore, WorkersEnv } from './repositories/firestoreRest';
 import {
-  bdtToRequiredPointsX100,
+  bdtToRequiredPointsX100000,
   applyAtomicWalletLedger,
-  CONFIRMED_DEFAULTS_X100,
+  CONFIRMED_DEFAULTS_X100000,
   evaluateReferralQualification,
-  formatX100,
+  formatX100000,
   getDhakaDate,
   getGlobalSettings,
   getRewardVideoStatus,
   getSocialVideoFeed,
+  normalizeTransactionToV2,
+  normalizeWalletToV2,
   preflightRewardVideoSession,
   processDailyCheckin,
   processGuestQuizCheck,
   processQuizSubmission,
   processRewardVideoCallback,
   processSocialSync,
+  readPointsUnits,
   registerReferralLink,
   submitSocialVideo,
 } from './services/rewardEngine';
+import {
+  DEFAULT_GAME_SETTINGS,
+  DEFAULT_GAMES_CATALOG,
+  getGamesCatalog,
+  getGameSettings,
+  getGamesSummary,
+  processGameSlice,
+  startGameSession,
+} from './services/gamesEngine';
 
 function jsonResponse(data: unknown, status = 200, corsOrigin?: string): Response {
   const headers: Record<string, string> = {
@@ -59,12 +71,6 @@ function constantTimeEqual(a: string, b: string): boolean {
   return diff === 0;
 }
 
-/**
- * Single-Owner Private Admin Authorization.
- * - Fails closed when ADMIN_EMAIL Cloudflare Secret is not configured.
- * - Requires verified Firebase email matching ADMIN_EMAIL exactly.
- * - Zero multi-admin or admin_users collection fallback.
- */
 function isAdminUser(env: WorkersEnv, auth: VerifiedFirebaseToken): boolean {
   const configuredAdmin = (env.ADMIN_EMAIL || '').trim().toLowerCase();
   if (!configuredAdmin) return false;
@@ -138,10 +144,19 @@ export async function handleApiRequest(
 
   const db: FirestoreStore = injectedDb || new FirestoreRestClient(env);
 
-  // Public leaderboard, videos, quiz catalog, and entertainment-only guest quiz check (Zero PII, Zero Points)
+  // Public leaderboard, videos, quiz catalog, games list, and entertainment-only guest quiz check (Zero PII, Zero Points)
   if (path === '/api/leaderboard' && method === 'GET') {
     const lb = await db.getDoc('leaderboards', 'weekly');
-    return jsonResponse({ ok: true, leaderboard: lb?.entries || [] }, 200, corsOrigin);
+    const entries = Array.isArray(lb?.entries)
+      ? lb.entries.map((e) => {
+          const item = e as Record<string, unknown>;
+          return {
+            ...item,
+            points_x100000: readPointsUnits(item, 'points_x100000', 'points_x100'),
+          };
+        })
+      : [];
+    return jsonResponse({ ok: true, leaderboard: entries }, 200, corsOrigin);
   }
 
   if (path === '/api/public/videos' && method === 'GET') {
@@ -150,11 +165,20 @@ export async function handleApiRequest(
   }
 
   if (path === '/api/public/quiz' && method === 'GET') {
-    const [categories, challenges] = await Promise.all([
+    const [categories, rawChallenges] = await Promise.all([
       db.queryActive('quiz_categories', 20),
       db.queryActive('quiz_challenges', 100),
     ]);
+    const challenges = rawChallenges.map((c) => ({
+      ...c,
+      points_x100000: readPointsUnits(c, 'points_x100000', 'points_x100', 5000),
+    }));
     return jsonResponse({ ok: true, categories, challenges }, 200, corsOrigin);
+  }
+
+  if (path === '/api/games/list' && method === 'GET') {
+    const [games, settings] = await Promise.all([getGamesCatalog(db), getGameSettings(db)]);
+    return jsonResponse({ ok: true, games, settings }, 200, corsOrigin);
   }
 
   if (path === '/api/quiz/guest-check' && method === 'POST') {
@@ -223,7 +247,7 @@ export async function handleApiRequest(
         {
           ok: true,
           ...result,
-          message: `Reward Video verified (+${formatX100(result.pointsAwarded_x100)} pts).`,
+          message: `Reward Video verified (+${formatX100000(result.pointsAwarded_x100000)} pts).`,
         },
         200,
         corsOrigin
@@ -260,7 +284,7 @@ export async function handleApiRequest(
   }
 
   // Per-UID Rate Limiting
-  const rateOk = checkRateLimit(`uid:${authUser.uid}`, 60, 60_000);
+  const rateOk = checkRateLimit(`uid:${authUser.uid}`, 90, 60_000);
   if (!rateOk) {
     return jsonResponse({ ok: false, error: 'Rate limit exceeded. Try again shortly.' }, 429, corsOrigin);
   }
@@ -268,7 +292,7 @@ export async function handleApiRequest(
   try {
     // 1. Auth Profile Initialization
     if (path === '/api/auth/profile' && method === 'POST') {
-      const body = await request.json().catch(() => ({})) as { referralCode?: string };
+      const body = (await request.json().catch(() => ({}))) as { referralCode?: string };
       const existing = await db.getDoc('users', authUser.uid);
       const nowIso = new Date().toISOString();
       if (!existing) {
@@ -286,23 +310,11 @@ export async function handleApiRequest(
           updatedAt: nowIso,
         });
       }
-      let wallet = await db.getDoc('wallets', authUser.uid);
-      if (!wallet) {
-        const dhakaToday = getDhakaDate();
-        wallet = {
-          uid: authUser.uid,
-          availablePoints_x100: 0,
-          pendingPoints_x100: 0,
-          redeemedPoints_x100: 0,
-          lifetimeEarnedPoints_x100: 0,
-          qualifyingEarnedPoints_x100: 0,
-          todayEarnedPoints_x100: 0,
-          lastEarnedDate: dhakaToday,
-          rewardedVideosToday: 0,
-          rewardedVideoDate: dhakaToday,
-          updatedAt: nowIso,
-        };
-        await db.setDoc('wallets', authUser.uid, wallet);
+      const existingWallet = await db.getDoc('wallets', authUser.uid);
+      const dhakaToday = getDhakaDate();
+      const normalizedWallet = normalizeWalletToV2(existingWallet, authUser.uid, dhakaToday);
+      if (!existingWallet || Number(existingWallet.precisionVersion ?? 1) < 2) {
+        await db.setDoc('wallets', authUser.uid, normalizedWallet);
       }
       if (body.referralCode) {
         try {
@@ -311,30 +323,39 @@ export async function handleApiRequest(
           // Non-fatal on profile sync if referral was already bound or invalid
         }
       }
-      return jsonResponse({ ok: true, uid: authUser.uid, wallet }, 200, corsOrigin);
+      return jsonResponse({ ok: true, uid: authUser.uid, wallet: normalizedWallet }, 200, corsOrigin);
     }
 
     // 2. Dashboard Summary
     if (path === '/api/dashboard' && method === 'GET') {
-      const [wallet, transactions, checkins, settings, adStatus] = await Promise.all([
+      const [rawWallet, rawTransactions, checkins, settings, adStatus, gamesSummary] = await Promise.all([
         db.getDoc('wallets', authUser.uid),
         db.queryByUser('wallet_transactions', 'userId', authUser.uid, 15),
         db.queryByUser('daily_checkins', 'userId', authUser.uid, 7),
         getGlobalSettings(db),
         getRewardVideoStatus(db, env, authUser.uid),
+        getGamesSummary(db, authUser.uid),
       ]);
-      return jsonResponse({ ok: true, wallet, transactions, checkins, settings, adStatus }, 200, corsOrigin);
+      const wallet = rawWallet ? normalizeWalletToV2(rawWallet, authUser.uid, getDhakaDate()) : null;
+      const transactions = rawTransactions.map(normalizeTransactionToV2);
+      return jsonResponse(
+        { ok: true, wallet, transactions, checkins, settings, adStatus, gamesSummary },
+        200,
+        corsOrigin
+      );
     }
 
     // 3. Wallet & Transactions
     if (path === '/api/wallet' && method === 'GET') {
-      const wallet = await db.getDoc('wallets', authUser.uid);
+      const rawWallet = await db.getDoc('wallets', authUser.uid);
+      const wallet = rawWallet ? normalizeWalletToV2(rawWallet, authUser.uid, getDhakaDate()) : null;
       return jsonResponse({ ok: true, wallet }, 200, corsOrigin);
     }
 
     if (path === '/api/transactions' && method === 'GET') {
       const limitCount = Math.min(50, Math.max(5, Number(url.searchParams.get('limit') || 25)));
-      const transactions = await db.queryByUser('wallet_transactions', 'userId', authUser.uid, limitCount);
+      const rawTransactions = await db.queryByUser('wallet_transactions', 'userId', authUser.uid, limitCount);
+      const transactions = rawTransactions.map(normalizeTransactionToV2);
       return jsonResponse({ ok: true, transactions }, 200, corsOrigin);
     }
 
@@ -362,7 +383,7 @@ export async function handleApiRequest(
           ok: true,
           ...result,
           message: result.isCorrect
-            ? `Verified! +${formatX100(result.pointsAwarded_x100)} points credited.`
+            ? `Verified! +${formatX100000(result.pointsAwarded_x100000)} points credited.`
             : 'Incorrect answer.',
         },
         200,
@@ -414,7 +435,7 @@ export async function handleApiRequest(
         {
           ok: true,
           ...result,
-          message: `Day ${result.streakCount} check-in complete! +${formatX100(result.rewardPoints_x100)} points.`,
+          message: `Day ${result.streakCount} check-in complete! +${formatX100000(result.rewardPoints_x100000)} points.`,
         },
         200,
         corsOrigin
@@ -433,8 +454,8 @@ export async function handleApiRequest(
           ok: true,
           referrals,
           myReferralDoc,
-          rewardPoints_x100: settings.referralRewardPoints_x100,
-          qualificationThreshold_x100: settings.referralQualificationThreshold_x100,
+          rewardPoints_x100000: settings.referralRewardPoints_x100000,
+          qualificationThreshold_x100000: settings.referralQualificationThreshold_x100000,
         },
         200,
         corsOrigin
@@ -457,7 +478,7 @@ export async function handleApiRequest(
       return jsonResponse({ ok: true, referral }, 200, corsOrigin);
     }
 
-    // 8. Social Video Feed (Paginated), Submit, List & Sync (Zero points on submission, no approval workflow)
+    // 8. Social Video Feed (Paginated), Submit, List & Sync
     if (path === '/api/social/feed' && method === 'GET') {
       const limit = Number(url.searchParams.get('limit') || 4);
       const cursor = url.searchParams.get('cursor') || undefined;
@@ -496,6 +517,86 @@ export async function handleApiRequest(
       const adminFlag = isAdminUser(env, authUser);
       const res = await processSocialSync(db, env, submissionId, authUser.uid, adminFlag);
       return jsonResponse(res, 200, corsOrigin);
+    }
+
+    // 8B. Games Session Lifecycle, Verification & Rewards Summary
+    if (path === '/api/games/session/start' && method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as { gameId?: string };
+      if (!body.gameId) {
+        return jsonResponse({ ok: false, error: 'Missing gameId.' }, 400, corsOrigin);
+      }
+      const res = await startGameSession(db, authUser.uid, { gameId: body.gameId });
+      return jsonResponse({ ok: true, ...res }, 200, corsOrigin);
+    }
+
+    if (
+      (path === '/api/games/session/event' ||
+        path === '/api/games/session/heartbeat' ||
+        path === '/api/games/session/pause' ||
+        path === '/api/games/session/resume' ||
+        path === '/api/games/session/end') &&
+      method === 'POST'
+    ) {
+      const body = (await request.json().catch(() => ({}))) as {
+        sessionId?: string;
+        sequence?: number;
+        idempotencyKey?: string;
+        eventType?: 'move' | 'new_game' | 'win' | 'game_over' | 'heartbeat' | 'pause' | 'resume' | 'end';
+        boardChanged?: boolean;
+        scoreDelta?: number;
+        score?: number;
+        isVisible?: boolean;
+        isFocused?: boolean;
+        isPaused?: boolean;
+        isGameOver?: boolean;
+        isShowingAd?: boolean;
+      };
+
+      if (!body.sessionId || typeof body.sequence !== 'number') {
+        return jsonResponse({ ok: false, error: 'Invalid game session payload.' }, 400, corsOrigin);
+      }
+
+      const defaultEventType =
+        path === '/api/games/session/heartbeat'
+          ? 'heartbeat'
+          : path === '/api/games/session/pause'
+            ? 'pause'
+            : path === '/api/games/session/resume'
+              ? 'resume'
+              : path === '/api/games/session/end'
+                ? 'end'
+                : body.eventType || 'move';
+
+      const res = await processGameSlice(db, authUser.uid, {
+        sessionId: body.sessionId,
+        sequence: body.sequence,
+        idempotencyKey: body.idempotencyKey,
+        eventType: defaultEventType,
+        boardChanged: Boolean(body.boardChanged),
+        scoreDelta: Number(body.scoreDelta ?? 0),
+        score: Number(body.score ?? 0),
+        isVisible: body.isVisible !== false,
+        isFocused: body.isFocused !== false,
+        isPaused: Boolean(body.isPaused) || path === '/api/games/session/pause',
+        isGameOver: Boolean(body.isGameOver),
+        isShowingAd: Boolean(body.isShowingAd),
+      });
+
+      return jsonResponse({ ok: true, ...res }, 200, corsOrigin);
+    }
+
+    if (path === '/api/games/rewards/summary' && method === 'GET') {
+      const summary = await getGamesSummary(db, authUser.uid);
+      return jsonResponse({ ok: true, ...summary }, 200, corsOrigin);
+    }
+
+    if (path === '/api/games/rewards/history' && method === 'GET') {
+      const limit = Math.min(50, Math.max(5, Number(url.searchParams.get('limit') || 25)));
+      const [ledger, sessions] = await Promise.all([
+        db.queryByUser('game_reward_ledger', 'userId', authUser.uid, limit),
+        db.queryByUser('game_sessions', 'userId', authUser.uid, limit),
+      ]);
+      return jsonResponse({ ok: true, ledger, sessions }, 200, corsOrigin);
     }
 
     // 9. Rewards Catalog & Redemptions
@@ -544,7 +645,7 @@ export async function handleApiRequest(
         }
 
         const settings = await getGlobalSettings(db);
-        const pointsRequired_x100 = bdtToRequiredPointsX100(
+        const pointsRequired_x100000 = bdtToRequiredPointsX100000(
           amountBdt,
           settings.conversionRateBdtPer100Pts
         );
@@ -553,8 +654,8 @@ export async function handleApiRequest(
         await applyAtomicWalletLedger(db, {
           userId: authUser.uid,
           type: 'REDEMPTION',
-          pointsDelta_x100: -pointsRequired_x100,
-          pendingDelta_x100: pointsRequired_x100,
+          pointsDelta_x100000: -pointsRequired_x100000,
+          pendingDelta_x100000: pointsRequired_x100000,
           source: 'mobile_recharge',
           referenceId: requestId,
           idempotencyKey: `rch_${requestId}`,
@@ -577,7 +678,7 @@ export async function handleApiRequest(
                 operator: body.operator,
                 phoneNumber: body.phoneNumber,
                 amountBdt,
-                pointsRequired_x100,
+                pointsRequired_x100000,
                 status: 'pending',
                 createdAt: new Date().toISOString(),
               },
@@ -593,14 +694,18 @@ export async function handleApiRequest(
         if (!card || !card.active || Number(card.stockCount ?? 0) <= 0) {
           return jsonResponse({ ok: false, error: 'Gift card unavailable or out of stock.' }, 400, corsOrigin);
         }
-        const pointsRequired_x100 = Number(card.pointsRequired_x100);
+        const pointsRequired_x100000 = readPointsUnits(
+          card,
+          'pointsRequired_x100000',
+          'pointsRequired_x100'
+        );
         const redemptionId = `GCR_${authUser.uid.slice(0, 6)}_${Date.now()}`;
 
         await applyAtomicWalletLedger(db, {
           userId: authUser.uid,
           type: 'REDEMPTION',
-          pointsDelta_x100: -pointsRequired_x100,
-          pendingDelta_x100: pointsRequired_x100,
+          pointsDelta_x100000: -pointsRequired_x100000,
+          pendingDelta_x100000: pointsRequired_x100000,
           source: 'gift_card_redemption',
           referenceId: redemptionId,
           idempotencyKey: `gcr_${redemptionId}`,
@@ -618,6 +723,7 @@ export async function handleApiRequest(
               docId: body.giftCardId,
               data: {
                 ...card,
+                pointsRequired_x100000,
                 stockCount: Number(card.stockCount) - 1,
               },
             },
@@ -631,7 +737,7 @@ export async function handleApiRequest(
                 giftCardId: body.giftCardId,
                 title: card.title,
                 valueLabel: card.valueLabel,
-                pointsRequired_x100,
+                pointsRequired_x100000,
                 status: 'pending',
                 createdAt: new Date().toISOString(),
               },
@@ -713,9 +819,18 @@ export async function handleApiRequest(
           {
             ok: true,
             users,
-            recharges,
-            giftCards,
-            giftRedemptions,
+            recharges: recharges.map((r) => ({
+              ...r,
+              pointsRequired_x100000: readPointsUnits(r, 'pointsRequired_x100000', 'pointsRequired_x100'),
+            })),
+            giftCards: giftCards.map((g) => ({
+              ...g,
+              pointsRequired_x100000: readPointsUnits(g, 'pointsRequired_x100000', 'pointsRequired_x100'),
+            })),
+            giftRedemptions: giftRedemptions.map((g) => ({
+              ...g,
+              pointsRequired_x100000: readPointsUnits(g, 'pointsRequired_x100000', 'pointsRequired_x100'),
+            })),
             campaigns,
             auditLogs,
             notifications,
@@ -737,31 +852,33 @@ export async function handleApiRequest(
             db.listCollection('fraud_alerts', 100),
           ]);
 
-        const breakdown_x100: Record<string, number> = {
+        const normalizedTransactions = transactions.map(normalizeTransactionToV2);
+        const breakdown_x100000: Record<string, number> = {
           QUIZ_REWARD: 0,
           REWARD_VIDEO: 0,
           REFERRAL_REWARD: 0,
           SOCIAL_VIDEO_REWARD: 0,
           DAILY_CHECKIN: 0,
+          GAME_REWARD: 0,
           ADMIN_ADJUSTMENT: 0,
         };
-        let totalIssuedPoints_x100 = 0;
+        let totalIssuedPoints_x100000 = 0;
 
-        for (const tx of transactions) {
-          const pts = Number(tx.points_x100 ?? 0);
+        for (const tx of normalizedTransactions) {
+          const pts = Number(tx.points_x100000 ?? 0);
           const type = String(tx.type ?? '');
           if (pts > 0 && type !== 'REDEMPTION') {
-            totalIssuedPoints_x100 += pts;
-            breakdown_x100[type] = (breakdown_x100[type] || 0) + pts;
+            totalIssuedPoints_x100000 += pts;
+            breakdown_x100000[type] = (breakdown_x100000[type] || 0) + pts;
           }
         }
 
         return jsonResponse(
           {
             ok: true,
-            totalIssuedPoints_x100,
-            breakdown_x100,
-            transactions,
+            totalIssuedPoints_x100000,
+            breakdown_x100000,
+            transactions: normalizedTransactions,
             quizAttempts,
             adRecords,
             referrals,
@@ -772,6 +889,104 @@ export async function handleApiRequest(
           200,
           corsOrigin
         );
+      }
+
+      if (path === '/api/admin/games/overview' && method === 'GET') {
+        const [settings, catalog, sessions, ledger] = await Promise.all([
+          getGameSettings(db),
+          getGamesCatalog(db),
+          db.queryPaginatedDesc('game_sessions', 'startedAt', 50),
+          db.queryPaginatedDesc('game_reward_ledger', 'createdAt', 50),
+        ]);
+        return jsonResponse({ ok: true, settings, catalog, sessions, ledger }, 200, corsOrigin);
+      }
+
+      if (path === '/api/admin/games/settings' && method === 'POST') {
+        if (!isFreshAdminSession(authUser)) {
+          return jsonResponse(
+            { ok: false, error: 'REAUTH_REQUIRED', message: 'Please re-authenticate before updating Games settings.' },
+            403,
+            corsOrigin
+          );
+        }
+        const body = (await request.json()) as Record<string, unknown>;
+        const current = await getGameSettings(db);
+        const rewardPerActiveMinute_x100000 = validateAdminIntegerSetting(
+          body.rewardPerActiveMinute_x100000 ?? current.rewardPerActiveMinute_x100000,
+          100,
+          1000000,
+          'rewardPerActiveMinute_x100000'
+        );
+        const dailyActiveLimitMinutes = validateAdminIntegerSetting(
+          body.dailyActiveLimitMinutes ?? current.dailyActiveLimitMinutes,
+          1,
+          1440,
+          'dailyActiveLimitMinutes'
+        );
+        const nextSettings = {
+          rewardEnabled: typeof body.rewardEnabled === 'boolean' ? body.rewardEnabled : current.rewardEnabled,
+          rewardPerActiveMinute_x100000,
+          dailyActiveLimitMinutes,
+          dailyActiveLimitSeconds: dailyActiveLimitMinutes * 60,
+          dailyMaxPoints_x100000: dailyActiveLimitMinutes * rewardPerActiveMinute_x100000,
+          advertisementEnabled:
+            typeof body.advertisementEnabled === 'boolean'
+              ? body.advertisementEnabled
+              : current.advertisementEnabled,
+          adProviderLabel: String(body.adProviderLabel || current.adProviderLabel),
+          updatedAt: new Date().toISOString(),
+        };
+
+        await db.setDoc('game_settings', 'global', nextSettings);
+        await writeAdminAuditLog(db, {
+          adminUid: authUser.uid,
+          action: 'UPDATE_GAME_SETTINGS',
+          targetPath: 'game_settings/global',
+          summary: `Updated Games settings (${formatX100000(rewardPerActiveMinute_x100000)} pts/min, ${dailyActiveLimitMinutes} min/day, ads=${nextSettings.advertisementEnabled})`,
+        });
+        return jsonResponse({ ok: true, settings: nextSettings, message: 'Games settings updated.' }, 200, corsOrigin);
+      }
+
+      if (path === '/api/admin/games/catalog' && method === 'POST') {
+        if (!isFreshAdminSession(authUser)) {
+          return jsonResponse(
+            { ok: false, error: 'REAUTH_REQUIRED', message: 'Please re-authenticate before editing the Games catalog.' },
+            403,
+            corsOrigin
+          );
+        }
+        const payload = (await request.json()) as Record<string, unknown>;
+        const gameId = String(payload.id || '').trim();
+        if (!gameId || !/^[a-zA-Z0-9_-]{3,64}$/.test(gameId)) {
+          return jsonResponse({ ok: false, error: 'Invalid game ID.' }, 400, corsOrigin);
+        }
+        const existingGame =
+          (await db.getDoc('games', gameId)) ||
+          DEFAULT_GAMES_CATALOG.find((g) => g.id === gameId) ||
+          null;
+        const updatedGame = {
+          ...(existingGame || {}),
+          id: gameId,
+          slug: String(payload.slug ?? existingGame?.slug ?? gameId),
+          title: String(payload.title ?? existingGame?.title ?? gameId),
+          titleBn: String(payload.titleBn ?? existingGame?.titleBn ?? payload.title ?? gameId),
+          category: String(payload.category ?? existingGame?.category ?? 'Arcade'),
+          categoryBn: String(payload.categoryBn ?? existingGame?.categoryBn ?? 'আর্কেড'),
+          description: String(payload.description ?? existingGame?.description ?? ''),
+          descriptionBn: String(payload.descriptionBn ?? existingGame?.descriptionBn ?? ''),
+          thumbnailUrl: String(payload.thumbnailUrl ?? existingGame?.thumbnailUrl ?? ''),
+          status: payload.status === 'playable' ? 'playable' : existingGame?.status === 'playable' && payload.status === undefined ? 'playable' : 'coming_soon',
+          active: typeof payload.active === 'boolean' ? payload.active : existingGame?.active ?? true,
+          sortOrder: Number(payload.sortOrder ?? existingGame?.sortOrder ?? 10),
+        };
+        await db.setDoc('games', gameId, updatedGame);
+        await writeAdminAuditLog(db, {
+          adminUid: authUser.uid,
+          action: 'UPSERT_GAME_CATALOG',
+          targetPath: `games/${gameId}`,
+          summary: `Updated game ${updatedGame.title} (status=${updatedGame.status}, active=${updatedGame.active})`,
+        });
+        return jsonResponse({ ok: true, game: updatedGame }, 200, corsOrigin);
       }
 
       if (path === '/api/admin/rewards/configure' && method === 'POST') {
@@ -787,11 +1002,11 @@ export async function handleApiRequest(
         const toggles = (body.campaignToggles as Partial<typeof current.campaignToggles> | undefined) || {};
 
         const validated = {
-          quizPointsPerCorrect_x100: validateAdminIntegerSetting(
-            body.quizPointsPerCorrect_x100 ?? current.quizPointsPerCorrect_x100,
-            1,
-            10000,
-            'quizPointsPerCorrect_x100'
+          quizPointsPerCorrect_x100000: validateAdminIntegerSetting(
+            body.quizPointsPerCorrect_x100000 ?? current.quizPointsPerCorrect_x100000,
+            100,
+            10000000,
+            'quizPointsPerCorrect_x100000'
           ),
           dailyQuizLimit: validateAdminIntegerSetting(
             body.dailyQuizLimit ?? current.dailyQuizLimit,
@@ -799,11 +1014,11 @@ export async function handleApiRequest(
             500,
             'dailyQuizLimit'
           ),
-          adPointsPerCompletion_x100: validateAdminIntegerSetting(
-            body.adPointsPerCompletion_x100 ?? current.adPointsPerCompletion_x100,
-            100,
+          adPointsPerCompletion_x100000: validateAdminIntegerSetting(
+            body.adPointsPerCompletion_x100000 ?? current.adPointsPerCompletion_x100000,
             10000,
-            'adPointsPerCompletion_x100'
+            10000000,
+            'adPointsPerCompletion_x100000'
           ),
           dailyAdLimit: validateAdminIntegerSetting(
             body.dailyAdLimit ?? current.dailyAdLimit,
@@ -811,73 +1026,77 @@ export async function handleApiRequest(
             50,
             'dailyAdLimit'
           ),
-          adDailyMaxPoints_x100: validateAdminIntegerSetting(
-            body.adDailyMaxPoints_x100 ?? current.adDailyMaxPoints_x100,
-            100,
+          adDailyMaxPoints_x100000: validateAdminIntegerSetting(
+            body.adDailyMaxPoints_x100000 ?? current.adDailyMaxPoints_x100000,
+            10000,
+            100000000,
+            'adDailyMaxPoints_x100000'
+          ),
+          referralRewardPoints_x100000: validateAdminIntegerSetting(
+            body.referralRewardPoints_x100000 ?? current.referralRewardPoints_x100000,
             100000,
-            'adDailyMaxPoints_x100'
+            500000000,
+            'referralRewardPoints_x100000'
           ),
-          referralRewardPoints_x100: validateAdminIntegerSetting(
-            body.referralRewardPoints_x100 ?? current.referralRewardPoints_x100,
-            100,
-            500000,
-            'referralRewardPoints_x100'
+          referralQualificationThreshold_x100000: validateAdminIntegerSetting(
+            body.referralQualificationThreshold_x100000 ?? current.referralQualificationThreshold_x100000,
+            1000000,
+            5000000000,
+            'referralQualificationThreshold_x100000'
           ),
-          referralQualificationThreshold_x100: validateAdminIntegerSetting(
-            body.referralQualificationThreshold_x100 ?? current.referralQualificationThreshold_x100,
-            1000,
-            5000000,
-            'referralQualificationThreshold_x100'
-          ),
-          socialPointsPer500Views_x100: validateAdminIntegerSetting(
-            body.socialPointsPer500Views_x100 ?? current.socialPointsPer500Views_x100,
-            100,
+          socialPointsPer500Views_x100000: validateAdminIntegerSetting(
+            body.socialPointsPer500Views_x100000 ?? current.socialPointsPer500Views_x100000,
             100000,
-            'socialPointsPer500Views_x100'
+            100000000,
+            'socialPointsPer500Views_x100000'
           ),
-          checkinDailyPoints_x100: validateAdminIntegerSetting(
-            body.checkinDailyPoints_x100 ?? current.checkinDailyPoints_x100,
-            100,
-            50000,
-            'checkinDailyPoints_x100'
+          checkinDailyPoints_x100000: validateAdminIntegerSetting(
+            body.checkinDailyPoints_x100000 ?? current.checkinDailyPoints_x100000,
+            100000,
+            50000000,
+            'checkinDailyPoints_x100000'
           ),
-          checkinWeeklyBonus_x100: validateAdminIntegerSetting(
-            body.checkinWeeklyBonus_x100 ?? current.checkinWeeklyBonus_x100,
+          checkinWeeklyBonus_x100000: validateAdminIntegerSetting(
+            body.checkinWeeklyBonus_x100000 ?? current.checkinWeeklyBonus_x100000,
             0,
-            200000,
-            'checkinWeeklyBonus_x100'
+            200000000,
+            'checkinWeeklyBonus_x100000'
           ),
-          checkinMonthlyBonus_x100: validateAdminIntegerSetting(
-            body.checkinMonthlyBonus_x100 ?? current.checkinMonthlyBonus_x100,
+          checkinMonthlyBonus_x100000: validateAdminIntegerSetting(
+            body.checkinMonthlyBonus_x100000 ?? current.checkinMonthlyBonus_x100000,
             0,
-            500000,
-            'checkinMonthlyBonus_x100'
+            500000000,
+            'checkinMonthlyBonus_x100000'
           ),
-          minRedemptionPoints_x100: validateAdminIntegerSetting(
-            body.minRedemptionPoints_x100 ?? 20000,
-            100,
-            10000000,
-            'minRedemptionPoints_x100'
+          minRedemptionPoints_x100000: validateAdminIntegerSetting(
+            body.minRedemptionPoints_x100000 ?? 20000000,
+            100000,
+            10000000000,
+            'minRedemptionPoints_x100000'
           ),
-          dailyEarnCapPoints_x100: validateAdminIntegerSetting(
-            body.dailyEarnCapPoints_x100 ?? 100000,
-            100,
-            10000000,
-            'dailyEarnCapPoints_x100'
+          dailyEarnCapPoints_x100000: validateAdminIntegerSetting(
+            body.dailyEarnCapPoints_x100000 ?? 100000000,
+            100000,
+            10000000000,
+            'dailyEarnCapPoints_x100000'
           ),
           conversionRateBdtPer100Pts: validateAdminDecimalSetting(
-            body.conversionRateBdtPer100Pts ?? current.conversionRateBdtPer100Pts ?? CONFIRMED_DEFAULTS_X100.conversionRateBdtPer100Pts,
+            body.conversionRateBdtPer100Pts ??
+              current.conversionRateBdtPer100Pts ??
+              CONFIRMED_DEFAULTS_X100000.conversionRateBdtPer100Pts,
             0.01,
             1000,
             'conversionRateBdtPer100Pts'
           ),
           conversionRateV2: true,
+          precisionVersion: 2,
           campaignToggles: {
             quiz: typeof toggles.quiz === 'boolean' ? toggles.quiz : current.campaignToggles.quiz,
             ads: typeof toggles.ads === 'boolean' ? toggles.ads : current.campaignToggles.ads,
             checkin: typeof toggles.checkin === 'boolean' ? toggles.checkin : current.campaignToggles.checkin,
             referral: typeof toggles.referral === 'boolean' ? toggles.referral : current.campaignToggles.referral,
             social: typeof toggles.social === 'boolean' ? toggles.social : current.campaignToggles.social,
+            games: typeof toggles.games === 'boolean' ? toggles.games : current.campaignToggles.games,
           },
           ...(Array.isArray(body.socialPlatforms)
             ? { socialPlatforms: body.socialPlatforms }
@@ -921,7 +1140,7 @@ export async function handleApiRequest(
           promptBn?: string;
           options: string[];
           optionsBn?: string[];
-          points_x100?: number;
+          points_x100000?: number;
           timeLimitSec: number;
           correctIndex: number;
         };
@@ -929,11 +1148,11 @@ export async function handleApiRequest(
           return jsonResponse({ ok: false, error: 'Invalid quiz payload.' }, 400, corsOrigin);
         }
         const settings = await getGlobalSettings(db);
-        const points_x100 = validateAdminIntegerSetting(
-          payload.points_x100 ?? settings.quizPointsPerCorrect_x100,
-          1,
-          50000,
-          'points_x100'
+        const points_x100000 = validateAdminIntegerSetting(
+          payload.points_x100000 ?? settings.quizPointsPerCorrect_x100000,
+          100,
+          50000000,
+          'points_x100000'
         );
         const correctIndex = validateAdminIntegerSetting(
           payload.correctIndex,
@@ -955,7 +1174,7 @@ export async function handleApiRequest(
               promptBn: (payload.promptBn || payload.prompt).trim(),
               options: payload.options,
               optionsBn: payload.optionsBn || payload.options,
-              points_x100,
+              points_x100000,
               timeLimitSec,
               active: true,
             },
@@ -966,7 +1185,7 @@ export async function handleApiRequest(
             data: {
               questionId: qId,
               correctIndex,
-              points_x100,
+              points_x100000,
             },
           },
         ]);
@@ -974,7 +1193,7 @@ export async function handleApiRequest(
           adminUid: authUser.uid,
           action: 'ADD_QUIZ_QUESTION',
           targetPath: `quiz_challenges/${qId}`,
-          summary: `Added quiz challenge ${qId} (+${formatX100(points_x100)} pts)`,
+          summary: `Added quiz challenge ${qId} (+${formatX100000(points_x100000)} pts)`,
         });
         return jsonResponse({ ok: true, questionId: qId }, 200, corsOrigin);
       }
@@ -1013,15 +1232,17 @@ export async function handleApiRequest(
         }
 
         const targetUid = String(rDoc.userId || '');
-        const pts_x100 = Number(rDoc.pointsRequired_x100 ?? 0);
+        const pts_x100000 = readPointsUnits(rDoc, 'pointsRequired_x100000', 'pointsRequired_x100');
         const nowIso = new Date().toISOString();
-        const wallet = targetUid ? await db.getDoc('wallets', targetUid) : null;
-        const writes = [
+        const rawWallet = targetUid ? await db.getDoc('wallets', targetUid) : null;
+        const wallet = rawWallet ? normalizeWalletToV2(rawWallet, targetUid, getDhakaDate()) : null;
+        const writes: Array<{ collection: string; docId: string; data: Record<string, unknown> }> = [
           {
             collection: 'recharge_requests',
             docId: reqId,
             data: {
               ...rDoc,
+              pointsRequired_x100000: pts_x100000,
               status,
               providerReference: reference || `MAN-${Date.now().toString().slice(-5)}`,
               adminNote: note || '',
@@ -1030,21 +1251,22 @@ export async function handleApiRequest(
           },
         ];
 
-        if (wallet && targetUid && pts_x100 > 0) {
+        if (wallet && targetUid && pts_x100000 > 0) {
           writes.push({
             collection: 'wallets',
             docId: targetUid,
             data: {
               ...wallet,
-              pendingPoints_x100: Math.max(0, Number(wallet.pendingPoints_x100 ?? 0) - pts_x100),
-              redeemedPoints_x100:
+              pendingPoints_x100000: Math.max(0, Number(wallet.pendingPoints_x100000 ?? 0) - pts_x100000),
+              redeemedPoints_x100000:
                 status === 'completed'
-                  ? Number(wallet.redeemedPoints_x100 ?? 0) + pts_x100
-                  : Number(wallet.redeemedPoints_x100 ?? 0),
-              availablePoints_x100:
+                  ? Number(wallet.redeemedPoints_x100000 ?? 0) + pts_x100000
+                  : Number(wallet.redeemedPoints_x100000 ?? 0),
+              availablePoints_x100000:
                 status === 'rejected'
-                  ? Number(wallet.availablePoints_x100 ?? 0) + pts_x100
-                  : Number(wallet.availablePoints_x100 ?? 0),
+                  ? Number(wallet.availablePoints_x100000 ?? 0) + pts_x100000
+                  : Number(wallet.availablePoints_x100000 ?? 0),
+              precisionVersion: 2,
               updatedAt: nowIso,
             },
           });
@@ -1063,9 +1285,9 @@ export async function handleApiRequest(
       const giftCardMatch = path.match(/^\/api\/admin\/gift-cards\/([a-zA-Z0-9_-]+)$/);
       if (giftCardMatch && method === 'POST') {
         const giftCardId = giftCardMatch[1];
-        const { stockCount, pointsRequired_x100, active } = (await request.json()) as {
+        const { stockCount, pointsRequired_x100000, active } = (await request.json()) as {
           stockCount: number;
-          pointsRequired_x100: number;
+          pointsRequired_x100000: number;
           active: boolean;
         };
         const existingCard = await db.getDoc('gift_cards', giftCardId);
@@ -1073,18 +1295,18 @@ export async function handleApiRequest(
           return jsonResponse({ ok: false, error: 'Gift card not found.' }, 404, corsOrigin);
         }
         const safeStock = validateAdminIntegerSetting(stockCount, 0, 100000, 'stockCount');
-        const safePts = validateAdminIntegerSetting(pointsRequired_x100, 100, 10000000, 'pointsRequired_x100');
+        const safePts = validateAdminIntegerSetting(pointsRequired_x100000, 100000, 10000000000, 'pointsRequired_x100000');
         await db.setDoc('gift_cards', giftCardId, {
           ...existingCard,
           stockCount: safeStock,
-          pointsRequired_x100: safePts,
+          pointsRequired_x100000: safePts,
           active: Boolean(active),
         });
         await writeAdminAuditLog(db, {
           adminUid: authUser.uid,
           action: 'UPDATE_GIFT_CARD',
           targetPath: `gift_cards/${giftCardId}`,
-          summary: `Updated stock=${safeStock}, required=${formatX100(safePts)} pts, active=${Boolean(active)}`,
+          summary: `Updated stock=${safeStock}, required=${formatX100000(safePts)} pts, active=${Boolean(active)}`,
         });
         return jsonResponse({ ok: true }, 200, corsOrigin);
       }
@@ -1106,35 +1328,38 @@ export async function handleApiRequest(
         }
         const nowIso = new Date().toISOString();
         const targetUid = String(gDoc.userId || '');
-        const pts_x100 = Number(gDoc.pointsRequired_x100 ?? 0);
-        const wallet = targetUid ? await db.getDoc('wallets', targetUid) : null;
-        const writes = [
+        const pts_x100000 = readPointsUnits(gDoc, 'pointsRequired_x100000', 'pointsRequired_x100');
+        const rawWallet = targetUid ? await db.getDoc('wallets', targetUid) : null;
+        const wallet = rawWallet ? normalizeWalletToV2(rawWallet, targetUid, getDhakaDate()) : null;
+        const writes: Array<{ collection: string; docId: string; data: Record<string, unknown> }> = [
           {
             collection: 'gift_card_redemptions',
             docId: redemptionId,
             data: {
               ...gDoc,
+              pointsRequired_x100000: pts_x100000,
               status,
               deliveryReference: reference || `SUP-${Date.now().toString().slice(-5)}`,
               fulfilledAt: nowIso,
             },
           },
         ];
-        if (wallet && targetUid && pts_x100 > 0) {
+        if (wallet && targetUid && pts_x100000 > 0) {
           writes.push({
             collection: 'wallets',
             docId: targetUid,
             data: {
               ...wallet,
-              pendingPoints_x100: Math.max(0, Number(wallet.pendingPoints_x100 ?? 0) - pts_x100),
-              redeemedPoints_x100:
+              pendingPoints_x100000: Math.max(0, Number(wallet.pendingPoints_x100000 ?? 0) - pts_x100000),
+              redeemedPoints_x100000:
                 status === 'fulfilled'
-                  ? Number(wallet.redeemedPoints_x100 ?? 0) + pts_x100
-                  : Number(wallet.redeemedPoints_x100 ?? 0),
-              availablePoints_x100:
+                  ? Number(wallet.redeemedPoints_x100000 ?? 0) + pts_x100000
+                  : Number(wallet.redeemedPoints_x100000 ?? 0),
+              availablePoints_x100000:
                 status === 'rejected'
-                  ? Number(wallet.availablePoints_x100 ?? 0) + pts_x100
-                  : Number(wallet.availablePoints_x100 ?? 0),
+                  ? Number(wallet.availablePoints_x100000 ?? 0) + pts_x100000
+                  : Number(wallet.availablePoints_x100000 ?? 0),
+              precisionVersion: 2,
               updatedAt: nowIso,
             },
           });
@@ -1159,11 +1384,19 @@ export async function handleApiRequest(
           );
         }
         const targetUid = adjustMatch[1];
-        const { deltaPoints_x100, reason } = (await request.json()) as {
-          deltaPoints_x100: number;
+        const body = (await request.json()) as {
+          deltaPoints_x100000?: number;
+          deltaPoints_x100?: number;
           reason: string;
         };
-        if (!Number.isInteger(deltaPoints_x100) || deltaPoints_x100 === 0 || Math.abs(deltaPoints_x100) > 10000000) {
+        const deltaPoints_x100000 =
+          typeof body.deltaPoints_x100000 === 'number'
+            ? body.deltaPoints_x100000
+            : typeof body.deltaPoints_x100 === 'number'
+              ? Math.trunc(body.deltaPoints_x100) * 1000
+              : 0;
+        const { reason } = body;
+        if (!Number.isInteger(deltaPoints_x100000) || deltaPoints_x100000 === 0 || Math.abs(deltaPoints_x100000) > 10000000000) {
           return jsonResponse({ ok: false, error: 'Invalid point adjustment amount.' }, 400, corsOrigin);
         }
         if (!reason || reason.trim().length < 3) {
@@ -1173,7 +1406,7 @@ export async function handleApiRequest(
         const ledger = await applyAtomicWalletLedger(db, {
           userId: targetUid,
           type: 'ADMIN_ADJUSTMENT',
-          pointsDelta_x100: deltaPoints_x100,
+          pointsDelta_x100000: deltaPoints_x100000,
           source: 'admin_console',
           referenceId: adjId,
           idempotencyKey: adjId,
@@ -1185,7 +1418,7 @@ export async function handleApiRequest(
           adminUid: authUser.uid,
           action: 'ADJUST_USER_POINTS',
           targetPath: `wallets/${targetUid}`,
-          summary: `Adjusted ${targetUid} by ${formatX100(deltaPoints_x100)} pts (${reason.trim()})`,
+          summary: `Adjusted ${targetUid} by ${formatX100000(deltaPoints_x100000)} pts (${reason.trim()})`,
         });
         return jsonResponse({ ok: true, ...ledger }, 200, corsOrigin);
       }
@@ -1294,6 +1527,7 @@ export async function handleApiRequest(
           challenges?: Array<Record<string, unknown> & { correctIndex?: number }>;
           giftCards?: Array<Record<string, unknown>>;
           videos?: Array<Record<string, unknown>>;
+          games?: Array<Record<string, unknown>>;
           leaderboard?: Array<Record<string, unknown>>;
           settings?: Record<string, unknown>;
         };
@@ -1305,11 +1539,17 @@ export async function handleApiRequest(
         for (const ch of payload.challenges || []) {
           if (ch.id) {
             const { correctIndex, ...pub } = ch;
-            await db.setDoc('quiz_challenges', String(ch.id), pub);
+            const pts = readPointsUnits(
+              ch,
+              'points_x100000',
+              'points_x100',
+              CONFIRMED_DEFAULTS_X100000.quizPointsPerCorrect_x100000
+            );
+            await db.setDoc('quiz_challenges', String(ch.id), { ...pub, points_x100000: pts });
             await db.setDoc('quiz_questions', String(ch.id), {
               questionId: String(ch.id),
               correctIndex: Number(correctIndex ?? 0),
-              points_x100: Number(ch.points_x100 ?? CONFIRMED_DEFAULTS_X100.quizPointsPerCorrect_x100),
+              points_x100000: pts,
             });
           }
         }
@@ -1319,6 +1559,14 @@ export async function handleApiRequest(
         for (const vid of payload.videos || []) {
           if (vid.id) await db.setDoc('video_campaigns', String(vid.id), { ...vid, createdAt: nowIso });
         }
+        const gamesToSeed = Array.isArray(payload.games) && payload.games.length > 0 ? payload.games : DEFAULT_GAMES_CATALOG;
+        for (const g of gamesToSeed) {
+          if (g.id) await db.setDoc('games', String(g.id), g);
+        }
+        await db.setDoc('game_settings', 'global', {
+          ...DEFAULT_GAME_SETTINGS,
+          updatedAt: nowIso,
+        });
         if (Array.isArray(payload.leaderboard)) {
           await db.setDoc('leaderboards', 'weekly', {
             period: 'weekly',
@@ -1327,17 +1575,18 @@ export async function handleApiRequest(
           });
         }
         await db.setDoc('app_settings', 'global', {
-          ...CONFIRMED_DEFAULTS_X100,
+          ...CONFIRMED_DEFAULTS_X100000,
           ...(payload.settings || {}),
-          conversionRateBdtPer100Pts: CONFIRMED_DEFAULTS_X100.conversionRateBdtPer100Pts,
+          conversionRateBdtPer100Pts: CONFIRMED_DEFAULTS_X100000.conversionRateBdtPer100Pts,
           conversionRateV2: true,
+          precisionVersion: 2,
           updatedAt: nowIso,
         });
         await writeAdminAuditLog(db, {
           adminUid: authUser.uid,
           action: 'SEED_CATALOG',
           targetPath: 'app_settings/global',
-          summary: 'Seeded initial Firestore catalog and confirmed conversion rate via Cloudflare Workers',
+          summary: 'Seeded initial Firestore catalog, Games catalog, and points_x100000 precision via Workers',
         });
         return jsonResponse({ ok: true, message: 'Firestore catalog seeded via Workers.' }, 200, corsOrigin);
       }
@@ -1355,6 +1604,11 @@ export async function handleApiRequest(
       message === 'DAILY_AD_LIMIT_REACHED' ||
       message === 'QUIZ_TIME_EXPIRED' ||
       message === 'QUESTION_NOT_FOUND' ||
+      message === 'GAME_NOT_FOUND' ||
+      message === 'GAME_NOT_PLAYABLE' ||
+      message === 'GAME_SESSION_NOT_FOUND' ||
+      message === 'GAME_SESSION_ENDED' ||
+      message === 'STALE_GAME_EVENT' ||
       message === 'INVALID_REFERRAL_CODE' ||
       message === 'REFERRAL_CODE_NOT_FOUND' ||
       message === 'REFERRAL_ALREADY_BOUND' ||

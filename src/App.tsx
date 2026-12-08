@@ -8,6 +8,7 @@ import { LayoutShell } from './components/LayoutShell';
 import { GuestHomeView } from './components/GuestHomeView';
 import { DashboardView } from './components/DashboardView';
 import { QuizChallengeView } from './components/QuizChallengeView';
+import { GamesView } from './components/GamesView';
 import { VideosHubView } from './components/VideosHubView';
 import { RewardedAdsView } from './components/RewardedAdsView';
 import { DailyCheckinView } from './components/DailyCheckinView';
@@ -63,6 +64,7 @@ const AppRouter: React.FC = () => {
                 element={permissions.isGuest ? <GuestHomeView /> : <DashboardView />}
               />
               <Route path="/quiz" element={<QuizChallengeView />} />
+              <Route path="/games" element={<GamesView />} />
               <Route path="/videos" element={<VideosHubView />} />
               <Route
                 path="/watch-ads"

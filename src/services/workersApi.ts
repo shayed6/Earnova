@@ -3,6 +3,11 @@ import {
   AdRewardRecord,
   CampaignToggles,
   FraudAlert,
+  GameCatalogItem,
+  GameRewardLedgerEntry,
+  GameSessionRecord,
+  GameSettings,
+  GameUserProgress,
   LeaderboardEntry,
   PublicVideoCampaign,
   QuizAttempt,
@@ -62,17 +67,46 @@ async function requestWorkers<T>(path: string, init: RequestInit = {}): Promise<
   return parseWorkersResponse<T>(res);
 }
 
+export interface GameSlicePayload {
+  sessionId: string;
+  sequence: number;
+  idempotencyKey?: string;
+  eventType?: 'move' | 'new_game' | 'win' | 'game_over' | 'heartbeat' | 'pause' | 'resume' | 'end';
+  boardChanged?: boolean;
+  scoreDelta?: number;
+  score?: number;
+  isVisible: boolean;
+  isFocused: boolean;
+  isPaused: boolean;
+  isGameOver: boolean;
+  isShowingAd?: boolean;
+}
+
+export interface GameSliceResponse {
+  deduplicated?: boolean;
+  session: GameSessionRecord;
+  progress: GameUserProgress;
+  pointsAwarded_x100000: number;
+  completedMinutesAwarded: number;
+  idlePaused: boolean;
+  dailyCapReached?: boolean;
+}
+
 export const workersApi = {
   // Public Guest-Accessible Read / Entertainment Endpoints
   getLeaderboard: () =>
     requestWorkersPublic<{ leaderboard: LeaderboardEntry[] }>('/api/leaderboard', { method: 'GET' }),
   getPublicVideos: () =>
     requestWorkersPublic<{ videos: PublicVideoCampaign[] }>('/api/public/videos', { method: 'GET' }),
+  fetchGamesCatalog: () =>
+    requestWorkersPublic<{ games: GameCatalogItem[]; settings: GameSettings }>('/api/games/list', {
+      method: 'GET',
+    }),
   checkGuestQuiz: (questionId: string, selectedIndex: number, durationMs: number) =>
     requestWorkersPublic<{
       isCorrect: boolean;
       correctIndex: number;
-      pointsAwarded_x100: number;
+      pointsAwarded_x100000: number;
       guestMode: boolean;
       message: string;
     }>('/api/quiz/guest-check', {
@@ -90,7 +124,7 @@ export const workersApi = {
     requestWorkers<{
       isCorrect: boolean;
       correctIndex?: number;
-      pointsAwarded_x100: number;
+      pointsAwarded_x100000: number;
       message: string;
     }>('/api/quiz/submit', {
       method: 'POST',
@@ -102,12 +136,12 @@ export const workersApi = {
       providerAvailable?: boolean;
       campaignEnabled: boolean;
       dailyLimitReached?: boolean;
-      rewardPerVideo_x100: number;
+      rewardPerVideo_x100000: number;
       dailyLimit: number;
-      dailyMaxPoints_x100: number;
+      dailyMaxPoints_x100000: number;
       videosCompletedToday: number;
       remainingVideosToday: number;
-      pointsEarnedToday_x100: number;
+      pointsEarnedToday_x100000: number;
       dhakaDate: string;
       resetNotice: string;
     }>('/api/ads/status', { method: 'GET' }),
@@ -117,20 +151,20 @@ export const workersApi = {
       placementId: string;
       dhakaDate: string;
       remainingVideosToday: number;
-      rewardPerVideo_x100: number;
-      pointsCreditedOnPreflight_x100: number;
+      rewardPerVideo_x100000: number;
+      pointsCreditedOnPreflight_x100000: number;
       requiresSsvCallback: boolean;
     }>('/api/ads/preflight', { method: 'POST' }),
   claimCheckin: () =>
-    requestWorkers<{ streakCount: number; rewardPoints_x100: number; message: string }>('/api/checkin/claim', {
+    requestWorkers<{ streakCount: number; rewardPoints_x100000: number; message: string }>('/api/checkin/claim', {
       method: 'POST',
     }),
   getReferrals: () =>
     requestWorkers<{
       referrals: ReferralRecord[];
       myReferralDoc: ReferralRecord | null;
-      rewardPoints_x100: number;
-      qualificationThreshold_x100: number;
+      rewardPoints_x100000: number;
+      qualificationThreshold_x100000: number;
     }>('/api/referral', { method: 'GET' }),
   registerReferral: (referralCode: string) =>
     requestWorkers<{ referral: ReferralRecord }>('/api/referral/register', {
@@ -162,13 +196,63 @@ export const workersApi = {
     requestWorkers<{
       ok: boolean;
       verificationSupported?: boolean;
-      pointsAwarded_x100?: number;
+      pointsAwarded_x100000?: number;
       remainderViews?: number;
       message: string;
     }>('/api/social/sync', {
       method: 'POST',
       body: JSON.stringify({ submissionId }),
     }),
+
+  // Games Arcade Endpoints
+  fetchGamesRewardsSummary: () =>
+    requestWorkers<{
+      settings: GameSettings;
+      progress: GameUserProgress;
+      games: GameCatalogItem[];
+      recentLedger: GameRewardLedgerEntry[];
+    }>('/api/games/rewards/summary', { method: 'GET' }),
+  fetchGamesRewardsHistory: (limit = 25) =>
+    requestWorkers<{ ledger: GameRewardLedgerEntry[]; sessions: GameSessionRecord[] }>(
+      `/api/games/rewards/history?limit=${limit}`,
+      { method: 'GET' }
+    ),
+  startGameSession: (gameId: string) =>
+    requestWorkers<{
+      session: GameSessionRecord;
+      progress: GameUserProgress;
+      settings: GameSettings;
+      rewardsActive: boolean;
+    }>('/api/games/session/start', {
+      method: 'POST',
+      body: JSON.stringify({ gameId }),
+    }),
+  sendGameEvent: (payload: GameSlicePayload) =>
+    requestWorkers<GameSliceResponse>('/api/games/session/event', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  sendGameHeartbeat: (payload: GameSlicePayload) =>
+    requestWorkers<GameSliceResponse>('/api/games/session/heartbeat', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  pauseGameSession: (payload: GameSlicePayload) =>
+    requestWorkers<GameSliceResponse>('/api/games/session/pause', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  resumeGameSession: (payload: GameSlicePayload) =>
+    requestWorkers<GameSliceResponse>('/api/games/session/resume', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  endGameSession: (payload: GameSlicePayload) =>
+    requestWorkers<GameSliceResponse>('/api/games/session/end', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
   requestRecharge: (operator: string, phoneNumber: string, amountBdt: number) =>
     requestWorkers<{ requestId: string; message: string }>('/api/redeem', {
       method: 'POST',
@@ -210,20 +294,37 @@ export const workersApi = {
       auditLogs: Array<Record<string, unknown>>;
       notifications: Array<Record<string, unknown>>;
     }>('/api/admin/overview', { method: 'GET' }),
+  adminGetGamesOverview: () =>
+    requestWorkers<{
+      settings: GameSettings;
+      catalog: GameCatalogItem[];
+      sessions: GameSessionRecord[];
+      ledger: GameRewardLedgerEntry[];
+    }>('/api/admin/games/overview', { method: 'GET' }),
+  adminSaveGameSettings: (payload: Partial<GameSettings>) =>
+    requestWorkers<{ settings: GameSettings; message: string }>('/api/admin/games/settings', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  adminUpsertGameCatalog: (payload: Partial<GameCatalogItem> & { id: string }) =>
+    requestWorkers<{ game: GameCatalogItem }>('/api/admin/games/catalog', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   configureAdminRewards: (payload: {
-    quizPointsPerCorrect_x100: number;
+    quizPointsPerCorrect_x100000: number;
     dailyQuizLimit: number;
-    adPointsPerCompletion_x100: number;
+    adPointsPerCompletion_x100000: number;
     dailyAdLimit: number;
-    adDailyMaxPoints_x100: number;
-    referralRewardPoints_x100: number;
-    referralQualificationThreshold_x100: number;
-    socialPointsPer500Views_x100: number;
-    checkinDailyPoints_x100: number;
-    checkinWeeklyBonus_x100: number;
-    checkinMonthlyBonus_x100: number;
-    minRedemptionPoints_x100?: number;
-    dailyEarnCapPoints_x100?: number;
+    adDailyMaxPoints_x100000: number;
+    referralRewardPoints_x100000: number;
+    referralQualificationThreshold_x100000: number;
+    socialPointsPer500Views_x100000: number;
+    checkinDailyPoints_x100000: number;
+    checkinWeeklyBonus_x100000: number;
+    checkinMonthlyBonus_x100000: number;
+    minRedemptionPoints_x100000?: number;
+    dailyEarnCapPoints_x100000?: number;
     conversionRateBdtPer100Pts: number;
     campaignToggles: CampaignToggles;
     socialPlatforms?: unknown[];
@@ -234,8 +335,8 @@ export const workersApi = {
     }),
   getAdminAnalytics: () =>
     requestWorkers<{
-      totalIssuedPoints_x100: number;
-      breakdown_x100: Record<string, number>;
+      totalIssuedPoints_x100000: number;
+      breakdown_x100000: Record<string, number>;
       quizAttempts: QuizAttempt[];
       adRecords: AdRewardRecord[];
       referrals: ReferralRecord[];
@@ -251,7 +352,7 @@ export const workersApi = {
     promptBn?: string;
     options: string[];
     optionsBn?: string[];
-    points_x100: number;
+    points_x100000: number;
     timeLimitSec: number;
     correctIndex: number;
   }) =>
@@ -270,7 +371,7 @@ export const workersApi = {
     }),
   adminUpdateGiftCard: (
     giftCardId: string,
-    payload: { stockCount: number; pointsRequired_x100: number; active: boolean }
+    payload: { stockCount: number; pointsRequired_x100000: number; active: boolean }
   ) =>
     requestWorkers<{ ok: boolean }>(`/api/admin/gift-cards/${encodeURIComponent(giftCardId)}`, {
       method: 'POST',
@@ -281,10 +382,10 @@ export const workersApi = {
       method: 'POST',
       body: JSON.stringify({ status, reference }),
     }),
-  adminAdjustUserPoints: (targetUid: string, deltaPoints_x100: number, reason: string) =>
+  adminAdjustUserPoints: (targetUid: string, deltaPoints_x100000: number, reason: string) =>
     requestWorkers<{ ok: boolean }>(`/api/admin/users/${encodeURIComponent(targetUid)}/adjust-points`, {
       method: 'POST',
-      body: JSON.stringify({ deltaPoints_x100, reason }),
+      body: JSON.stringify({ deltaPoints_x100000, reason }),
     }),
   adminUpdateUserStatus: (targetUid: string, status: 'active' | 'suspended' | 'flagged') =>
     requestWorkers<{ status: string }>(`/api/admin/users/${encodeURIComponent(targetUid)}/status`, {
@@ -321,4 +422,3 @@ export const workersApi = {
       body: JSON.stringify(payload),
     }),
 };
-

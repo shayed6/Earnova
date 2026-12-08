@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { SocialVideoSubmission } from '../types/rewards';
-import { formatPointsX100 } from '../utils/points';
+import { formatPointsX100000 } from '../utils/points';
 import { getSocialEmbedConfig, parseSocialVideoUrl } from '../utils/socialParser';
 import { SocialFeedBannerAd } from './SocialFeedBannerAd';
 
@@ -138,7 +138,7 @@ export const SocialFeedCard: React.FC<SocialFeedCardProps> = ({
                 <div>
                   <div className="text-[#0B1F45]/55">Earned</div>
                   <div className="font-mono font-bold text-sm text-[#16A36A] tabular-nums">
-                    +{formatPointsX100(submission.pointsEarned_x100)} {t.common.pts}
+                    +{formatPointsX100000(submission.pointsEarned_x100000)} {t.common.pts}
                   </div>
                 </div>
               </div>

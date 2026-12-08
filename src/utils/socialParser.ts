@@ -150,20 +150,20 @@ export function parseSocialVideoUrl(rawUrl: string): ParsedSocialVideo {
 }
 
 /**
- * Exact 500 views = 30 points (3000 in points_x100) formula with cumulative carry-forward remainder.
+ * Exact 500 views = 30 points (3,000,000 in points_x100000) formula with cumulative carry-forward remainder.
  * Never double-credits previously credited views and guards against regression.
  */
 export function calculateSocialViewRewards(
   verifiedViews: number,
   previouslyCreditedViews: number,
-  pointsPer500Views_x100 = 3000
+  pointsPer500Views_x100000 = 3000000
 ) {
   if (verifiedViews < previouslyCreditedViews) {
     return {
       regressionDetected: true,
       eligibleNewBlocks: 0,
       newlyCreditedViews: 0,
-      newlyEarnedPoints_x100: 0,
+      newlyEarnedPoints_x100000: 0,
       newCreditedViews: previouslyCreditedViews,
       remainderViews: 0,
       viewsToNextMilestone: 500,
@@ -174,7 +174,7 @@ export function calculateSocialViewRewards(
   const alreadyCreditedBlocks = Math.floor(previouslyCreditedViews / 500);
   const eligibleNewBlocks = Math.max(0, totalEligibleBlocks - alreadyCreditedBlocks);
   const newlyCreditedViews = eligibleNewBlocks * 500;
-  const newlyEarnedPoints_x100 = eligibleNewBlocks * pointsPer500Views_x100;
+  const newlyEarnedPoints_x100000 = eligibleNewBlocks * pointsPer500Views_x100000;
   const newCreditedViews = totalEligibleBlocks * 500;
   const remainderViews = verifiedViews - newCreditedViews;
   const viewsToNextMilestone = 500 - remainderViews;
@@ -183,7 +183,7 @@ export function calculateSocialViewRewards(
     regressionDetected: false,
     eligibleNewBlocks,
     newlyCreditedViews,
-    newlyEarnedPoints_x100,
+    newlyEarnedPoints_x100000,
     newCreditedViews,
     remainderViews,
     viewsToNextMilestone,

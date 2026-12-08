@@ -4,7 +4,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useRewards } from '../context/RewardsContext';
 import { RewardedAdsView } from './RewardedAdsView';
 import { SocialVideoView } from './SocialVideoView';
-import { formatPointsX100 } from '../utils/points';
+import { formatPointsX100000 } from '../utils/points';
 
 export const VideosHubView: React.FC<{ initialTab?: 'public' | 'ads' | 'social' }> = ({
   initialTab = 'public',
@@ -126,7 +126,7 @@ export const VideosHubView: React.FC<{ initialTab?: 'public' | 'ads' | 'social' 
             </div>
             <h3 className="text-lg font-bold text-[#0B1F45]">{t.conversionModal.title}</h3>
             <p className="text-xs text-[#0B1F45]/70 leading-relaxed">
-              {t.videosHub.claimPointsLockNote} Eligible users earn {formatPointsX100(settings.adPointsPerCompletion_x100)} {t.common.pts} per server-verified ad completion (max {settings.dailyAdLimit}/day).
+              {t.videosHub.claimPointsLockNote} Eligible users earn {formatPointsX100000(settings.adPointsPerCompletion_x100000)} {t.common.pts} per server-verified ad completion (max {settings.dailyAdLimit}/day).
             </p>
             <button
               type="button"
@@ -149,7 +149,7 @@ export const VideosHubView: React.FC<{ initialTab?: 'public' | 'ads' | 'social' 
             </div>
             <h3 className="text-lg font-bold text-[#0B1F45]">{t.conversionModal.title}</h3>
             <p className="text-xs text-[#0B1F45]/70 leading-relaxed">
-              {t.videosHub.claimPointsLockNote} Verified view milestones credit {formatPointsX100(settings.socialPointsPer500Views_x100)} {t.common.pts} per 500 views.
+              {t.videosHub.claimPointsLockNote} Verified view milestones credit {formatPointsX100000(settings.socialPointsPer500Views_x100000)} {t.common.pts} per 500 views.
             </p>
             <button
               type="button"

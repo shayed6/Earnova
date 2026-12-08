@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   EmailAuthProvider,
@@ -38,7 +38,7 @@ import {
   AppMode,
   getAccessPermissions,
 } from '../lib/accessControl';
-import { workersApi } from '../services/workersApi';
+import { GameSlicePayload, GameSliceResponse, workersApi } from '../services/workersApi';
 import { useLanguage } from './LanguageContext';
 import {
   AdminAuditLog,
@@ -47,6 +47,11 @@ import {
   AppSettings,
   DailyCheckin,
   FraudAlert,
+  GameCatalogItem,
+  GameRewardLedgerEntry,
+  GameSessionRecord,
+  GameSettings,
+  GameUserProgress,
   GiftCardProduct,
   GiftCardRedemption,
   LeaderboardEntry,
@@ -67,10 +72,13 @@ import {
   WalletTransaction,
 } from '../types/rewards';
 import {
+  EMPTY_GAME_PROGRESS,
   EMPTY_WALLET,
   getDhakaDateString,
   INITIAL_APP_SETTINGS,
   INITIAL_CAMPAIGNS,
+  INITIAL_GAME_SETTINGS,
+  INITIAL_GAMES_CATALOG,
   INITIAL_GIFT_CARDS,
   INITIAL_LEADERBOARD,
   INITIAL_PUBLIC_VIDEOS,
@@ -80,6 +88,8 @@ import {
   SANDBOX_AUDIT_LOGS,
   SANDBOX_CHECKINS,
   SANDBOX_FRAUD_ALERTS,
+  SANDBOX_GAME_LEDGER,
+  SANDBOX_GAME_PROGRESS,
   SANDBOX_GIFT_REDEMPTIONS,
   SANDBOX_NOTIFICATIONS,
   SANDBOX_QUIZ_ATTEMPTS,
@@ -92,8 +102,11 @@ import {
   SANDBOX_WALLET,
 } from '../data/mockSandbox';
 import {
-  bdtToRequiredPointsX100,
-  formatPointsX100,
+  bdtToRequiredPointsX100000,
+  calculateGameMinuteRewards,
+  CONFIRMED_REWARDS_X100000,
+  formatPointsX100000,
+  readPointsUnits,
   resolveEffectiveBdtPer100Pts,
 } from '../utils/points';
 import { calculateSocialViewRewards, parseSocialVideoUrl } from '../utils/socialParser';
@@ -118,8 +131,8 @@ export interface AuthModalState {
 }
 
 export interface AdminAnalyticsSummary {
-  totalIssuedPoints_x100: number;
-  breakdown_x100: Record<string, number>;
+  totalIssuedPoints_x100000: number;
+  breakdown_x100000: Record<string, number>;
 }
 
 interface RewardsContextValue {
@@ -142,6 +155,11 @@ interface RewardsContextValue {
   socialSnapshots: SocialViewSnapshot[];
   adRewardRecords: AdRewardRecord[];
   adStatus: AdStatusSummary;
+  gamesCatalog: GameCatalogItem[];
+  gameSettings: GameSettings;
+  gameProgress: GameUserProgress;
+  gameLedger: GameRewardLedgerEntry[];
+  adminGameSessions: GameSessionRecord[];
   recharges: RechargeRequest[];
   giftCards: GiftCardProduct[];
   giftRedemptions: GiftCardRedemption[];
@@ -188,7 +206,7 @@ interface RewardsContextValue {
     questionId: string,
     selectedIndex: number,
     durationMs: number
-  ) => Promise<ActionResult & { isCorrect?: boolean; correctIndex?: number; awarded_x100?: number }>;
+  ) => Promise<ActionResult & { isCorrect?: boolean; correctIndex?: number; awarded_x100000?: number }>;
   claimDailyCheckin: () => Promise<ActionResult>;
   preflightRewardAd: () => Promise<ActionResult & { placementId?: string }>;
   registerReferralCode: (referralCode: string) => Promise<ActionResult>;
@@ -199,18 +217,31 @@ interface RewardsContextValue {
     limit?: number;
     seenKeys?: string[];
   }) => Promise<{ items: SocialVideoSubmission[]; hasMore: boolean; nextCursor: string | null }>;
+
+  // Games Actions
+  refreshGamesSummary: () => Promise<void>;
+  startGameSession: (
+    gameId: string
+  ) => Promise<{ ok: boolean; session?: GameSessionRecord; rewardsActive?: boolean; message?: string }>;
+  sendGameSlice: (
+    action: 'event' | 'heartbeat' | 'pause' | 'resume' | 'end',
+    payload: GameSlicePayload
+  ) => Promise<(GameSliceResponse & { ok: true }) | { ok: false; message: string }>;
+
   requestMobileRecharge: (operator: TelecomOperator, phoneNumber: string, amountBdt: number) => Promise<ActionResult>;
   requestGiftCardRedemption: (giftCardId: string) => Promise<ActionResult>;
   markNotificationRead: (notificationId: string) => Promise<void>;
 
   // Admin Actions
   adminSaveSettings: (next: AppSettings) => Promise<ActionResult>;
+  adminUpdateGameSettings: (next: Partial<GameSettings>) => Promise<ActionResult>;
+  adminUpsertGameCatalog: (game: Partial<GameCatalogItem> & { id: string }) => Promise<ActionResult>;
   adminAddQuizChallenge: (challenge: Omit<QuizChallenge, 'id'> & { correctIndex: number }) => Promise<ActionResult>;
   adminDeleteQuizChallenge: (questionId: string) => Promise<ActionResult>;
   adminProcessRecharge: (requestId: string, status: 'completed' | 'rejected', reference?: string, note?: string) => Promise<ActionResult>;
   adminProcessGiftRedemption: (redemptionId: string, status: 'fulfilled' | 'rejected', reference?: string) => Promise<ActionResult>;
-  adminUpdateGiftCardStock: (giftCardId: string, stockCount: number, pointsRequired_x100: number, active: boolean) => Promise<ActionResult>;
-  adminAdjustUserPoints: (targetUid: string, deltaPoints_x100: number, reason: string) => Promise<ActionResult>;
+  adminUpdateGiftCardStock: (giftCardId: string, stockCount: number, pointsRequired_x100000: number, active: boolean) => Promise<ActionResult>;
+  adminAdjustUserPoints: (targetUid: string, deltaPoints_x100000: number, reason: string) => Promise<ActionResult>;
   adminUpdateUserStatus: (targetUid: string, status: 'active' | 'suspended' | 'flagged') => Promise<ActionResult>;
   adminResolveFraudAlert: (alertId: string, status: 'resolved' | 'dismissed') => Promise<ActionResult>;
   adminSendNotification: (payload: {
@@ -229,19 +260,108 @@ function generateReferralCode(uid: string): string {
   return `RW${clean.slice(0, 6).padEnd(6, 'X')}`;
 }
 
-function normalizeSettings(raw?: Partial<AppSettings> & { conversionRateV2?: boolean }): AppSettings {
+function normalizeSettings(raw?: Record<string, unknown> | Partial<AppSettings>): AppSettings {
+  const r = (raw || {}) as Record<string, unknown>;
+  const getSettingVal = (v2Key: string, legacyKey: string, fallback: number) => {
+    const val = readPointsUnits(r, v2Key, legacyKey);
+    return val > 0 || (r[v2Key] !== undefined && Number(r[v2Key]) === 0) ? val : fallback;
+  };
+  const toggles = (r.campaignToggles as Partial<AppSettings['campaignToggles']> | undefined) || {};
   return {
     ...INITIAL_APP_SETTINGS,
-    ...(raw || {}),
+    ...(raw as Partial<AppSettings>),
+    minRedemptionPoints_x100000: getSettingVal(
+      'minRedemptionPoints_x100000',
+      'minRedemptionPoints_x100',
+      INITIAL_APP_SETTINGS.minRedemptionPoints_x100000
+    ),
+    maxDailyRedemptionPoints_x100000: getSettingVal(
+      'maxDailyRedemptionPoints_x100000',
+      'maxDailyRedemptionPoints_x100',
+      INITIAL_APP_SETTINGS.maxDailyRedemptionPoints_x100000
+    ),
+    dailyEarnCapPoints_x100000: getSettingVal(
+      'dailyEarnCapPoints_x100000',
+      'dailyEarnCapPoints_x100',
+      INITIAL_APP_SETTINGS.dailyEarnCapPoints_x100000
+    ),
+    quizPointsPerCorrect_x100000: getSettingVal(
+      'quizPointsPerCorrect_x100000',
+      'quizPointsPerCorrect_x100',
+      INITIAL_APP_SETTINGS.quizPointsPerCorrect_x100000
+    ),
+    adPointsPerCompletion_x100000: getSettingVal(
+      'adPointsPerCompletion_x100000',
+      'adPointsPerCompletion_x100',
+      INITIAL_APP_SETTINGS.adPointsPerCompletion_x100000
+    ),
+    adDailyMaxPoints_x100000: getSettingVal(
+      'adDailyMaxPoints_x100000',
+      'adDailyMaxPoints_x100',
+      INITIAL_APP_SETTINGS.adDailyMaxPoints_x100000
+    ),
+    checkinDailyPoints_x100000: getSettingVal(
+      'checkinDailyPoints_x100000',
+      'checkinDailyPoints_x100',
+      INITIAL_APP_SETTINGS.checkinDailyPoints_x100000
+    ),
+    checkinWeeklyBonus_x100000: getSettingVal(
+      'checkinWeeklyBonus_x100000',
+      'checkinWeeklyBonus_x100',
+      INITIAL_APP_SETTINGS.checkinWeeklyBonus_x100000
+    ),
+    checkinMonthlyBonus_x100000: getSettingVal(
+      'checkinMonthlyBonus_x100000',
+      'checkinMonthlyBonus_x100',
+      INITIAL_APP_SETTINGS.checkinMonthlyBonus_x100000
+    ),
+    referralRewardPoints_x100000: getSettingVal(
+      'referralRewardPoints_x100000',
+      'referralRewardPoints_x100',
+      INITIAL_APP_SETTINGS.referralRewardPoints_x100000
+    ),
+    referralQualificationThreshold_x100000: getSettingVal(
+      'referralQualificationThreshold_x100000',
+      'referralQualificationThreshold_x100',
+      INITIAL_APP_SETTINGS.referralQualificationThreshold_x100000
+    ),
+    socialPointsPer500Views_x100000: getSettingVal(
+      'socialPointsPer500Views_x100000',
+      'socialPointsPer500Views_x100',
+      INITIAL_APP_SETTINGS.socialPointsPer500Views_x100000
+    ),
     conversionRateBdtPer100Pts: resolveEffectiveBdtPer100Pts(
-      raw?.conversionRateBdtPer100Pts,
-      raw?.conversionRateV2
+      typeof r.conversionRateBdtPer100Pts === 'number' ? r.conversionRateBdtPer100Pts : undefined,
+      r.conversionRateV2
     ),
     campaignToggles: {
       ...INITIAL_APP_SETTINGS.campaignToggles,
-      ...(raw?.campaignToggles || {}),
+      ...toggles,
     },
-    socialPlatforms: raw?.socialPlatforms || INITIAL_APP_SETTINGS.socialPlatforms,
+    socialPlatforms:
+      (raw as Partial<AppSettings>)?.socialPlatforms || INITIAL_APP_SETTINGS.socialPlatforms,
+  };
+}
+
+function normalizeGameSettings(raw?: Partial<GameSettings> | null): GameSettings {
+  if (!raw) return { ...INITIAL_GAME_SETTINGS };
+  const rewardPerActiveMinute_x100000 = Math.max(
+    0,
+    Math.trunc(Number(raw.rewardPerActiveMinute_x100000 ?? CONFIRMED_REWARDS_X100000.GAME_PER_ACTIVE_MINUTE))
+  );
+  const dailyActiveLimitMinutes = Math.max(
+    1,
+    Math.trunc(Number(raw.dailyActiveLimitMinutes ?? CONFIRMED_REWARDS_X100000.GAME_DAILY_ACTIVE_MINUTES_LIMIT))
+  );
+  return {
+    rewardEnabled: raw.rewardEnabled !== false,
+    rewardPerActiveMinute_x100000,
+    dailyActiveLimitMinutes,
+    dailyActiveLimitSeconds: dailyActiveLimitMinutes * 60,
+    dailyMaxPoints_x100000: dailyActiveLimitMinutes * rewardPerActiveMinute_x100000,
+    advertisementEnabled: raw.advertisementEnabled === true,
+    adProviderLabel: raw.adProviderLabel || INITIAL_GAME_SETTINGS.adProviderLabel,
+    updatedAt: raw.updatedAt || INITIAL_GAME_SETTINGS.updatedAt,
   };
 }
 
@@ -267,6 +387,19 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [socialSnapshots, setSocialSnapshots] = useState<SocialViewSnapshot[]>([]);
   const [adRewardRecords, setAdRewardRecords] = useState<AdRewardRecord[]>([]);
   const [remoteAdStatus, setRemoteAdStatus] = useState<AdStatusSummary | null>(null);
+
+  // Games Arcade State
+  const [gamesCatalog, setGamesCatalog] = useState<GameCatalogItem[]>(INITIAL_GAMES_CATALOG);
+  const [gameSettings, setGameSettings] = useState<GameSettings>(INITIAL_GAME_SETTINGS);
+  const [gameProgress, setGameProgress] = useState<GameUserProgress>(EMPTY_GAME_PROGRESS);
+  const [gameLedger, setGameLedger] = useState<GameRewardLedgerEntry[]>([]);
+  const [adminGameSessions, setAdminGameSessions] = useState<GameSessionRecord[]>([]);
+  const sandboxGameStateRef = useRef<{
+    session: GameSessionRecord | null;
+    lastAccountedMs: number;
+    lastInteractionMs: number;
+  }>({ session: null, lastAccountedMs: 0, lastInteractionMs: 0 });
+
   const [recharges, setRecharges] = useState<RechargeRequest[]>([]);
   const [giftCards, setGiftCards] = useState<GiftCardProduct[]>(INITIAL_GIFT_CARDS);
   const [giftRedemptions, setGiftRedemptions] = useState<GiftCardRedemption[]>([]);
@@ -306,17 +439,17 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const completedToday =
       wallet.rewardedVideoDate === dhakaToday ? Number(wallet.rewardedVideosToday ?? 0) : 0;
     const remainingToday = Math.max(0, settings.dailyAdLimit - completedToday);
-    const pointsEarnedToday_x100 = Math.min(
-      settings.adDailyMaxPoints_x100,
-      completedToday * settings.adPointsPerCompletion_x100
+    const pointsEarnedToday_x100000 = Math.min(
+      settings.adDailyMaxPoints_x100000,
+      completedToday * settings.adPointsPerCompletion_x100000
     );
     return {
       completedToday,
       remainingToday,
-      pointsEarnedToday_x100,
+      pointsEarnedToday_x100000,
       dailyLimit: settings.dailyAdLimit,
-      dailyMaxPoints_x100: settings.adDailyMaxPoints_x100,
-      rewardPerAd_x100: settings.adPointsPerCompletion_x100,
+      dailyMaxPoints_x100000: settings.adDailyMaxPoints_x100000,
+      rewardPerAd_x100000: settings.adPointsPerCompletion_x100000,
       dhakaDate: dhakaToday,
       resetTimezone: 'Asia/Dhaka',
       providerConfigured: settings.adProviderConfigured,
@@ -329,22 +462,23 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (mode === 'firebase' && remoteAnalytics) {
       return remoteAnalytics;
     }
-    const breakdown_x100: Record<string, number> = {
+    const breakdown_x100000: Record<string, number> = {
       QUIZ_REWARD: 0,
       REWARD_VIDEO: 0,
       REFERRAL_REWARD: 0,
       SOCIAL_VIDEO_REWARD: 0,
       DAILY_CHECKIN: 0,
+      GAME_REWARD: 0,
       ADMIN_ADJUSTMENT: 0,
     };
-    let totalIssuedPoints_x100 = 0;
+    let totalIssuedPoints_x100000 = 0;
     for (const tx of transactions) {
-      if (tx.points_x100 > 0 && tx.type !== 'REDEMPTION') {
-        totalIssuedPoints_x100 += tx.points_x100;
-        breakdown_x100[tx.type] = (breakdown_x100[tx.type] || 0) + tx.points_x100;
+      if (tx.points_x100000 > 0 && tx.type !== 'REDEMPTION') {
+        totalIssuedPoints_x100000 += tx.points_x100000;
+        breakdown_x100000[tx.type] = (breakdown_x100000[tx.type] || 0) + tx.points_x100000;
       }
     }
-    return { totalIssuedPoints_x100, breakdown_x100 };
+    return { totalIssuedPoints_x100000, breakdown_x100000 };
   }, [mode, remoteAnalytics, transactions]);
 
   const mapServerError = useCallback(
@@ -402,6 +536,10 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setSocialSnapshots([]);
     setAdRewardRecords([]);
     setRemoteAdStatus(null);
+    setGameProgress({ ...EMPTY_GAME_PROGRESS, dhakaDate: getDhakaDateString() });
+    setGameLedger([]);
+    setAdminGameSessions([]);
+    sandboxGameStateRef.current = { session: null, lastAccountedMs: 0, lastInteractionMs: 0 };
     setRemoteAnalytics(null);
     setRecharges([]);
     setGiftRedemptions([]);
@@ -414,43 +552,96 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const loadPublicCatalog = useCallback(async () => {
     try {
-      const [catSnap, chalSnap, giftSnap, vidSnap, settingsSnap, lbSnap] = await Promise.all([
-        getDocs(query(collection(db, 'quiz_categories'), where('active', '==', true), limit(20))),
-        getDocs(query(collection(db, 'quiz_challenges'), where('active', '==', true), limit(60))),
-        getDocs(query(collection(db, 'gift_cards'), where('active', '==', true), limit(20))),
-        getDocs(query(collection(db, 'video_campaigns'), where('active', '==', true), limit(24))),
-        getDoc(doc(db, 'app_settings', 'global')),
-        getDoc(doc(db, 'leaderboards', 'weekly')),
-      ]);
+      const [catSnap, chalSnap, giftSnap, vidSnap, settingsSnap, lbSnap, gamesSnap, gameSettingsSnap] =
+        await Promise.all([
+          getDocs(query(collection(db, 'quiz_categories'), where('active', '==', true), limit(20))),
+          getDocs(query(collection(db, 'quiz_challenges'), where('active', '==', true), limit(60))),
+          getDocs(query(collection(db, 'gift_cards'), where('active', '==', true), limit(20))),
+          getDocs(query(collection(db, 'video_campaigns'), where('active', '==', true), limit(24))),
+          getDoc(doc(db, 'app_settings', 'global')),
+          getDoc(doc(db, 'leaderboards', 'weekly')),
+          getDocs(query(collection(db, 'games'), where('active', '==', true), limit(24))),
+          getDoc(doc(db, 'game_settings', 'global')),
+        ]);
 
       if (!catSnap.empty) {
         setCategories(catSnap.docs.map((d) => d.data() as QuizCategory));
       }
       if (!chalSnap.empty) {
-        setChallenges(chalSnap.docs.map((d) => d.data() as QuizChallenge));
+        setChallenges(
+          chalSnap.docs.map((d) => {
+            const raw = d.data() as Record<string, unknown>;
+            return {
+              ...(raw as unknown as QuizChallenge),
+              points_x100000:
+                readPointsUnits(raw, 'points_x100000', 'points_x100') ||
+                CONFIRMED_REWARDS_X100000.QUIZ_CORRECT,
+            };
+          })
+        );
       }
       if (!giftSnap.empty) {
-        setGiftCards(giftSnap.docs.map((d) => d.data() as GiftCardProduct));
+        setGiftCards(
+          giftSnap.docs.map((d) => {
+            const raw = d.data() as Record<string, unknown>;
+            return {
+              ...(raw as unknown as GiftCardProduct),
+              pointsRequired_x100000: readPointsUnits(
+                raw,
+                'pointsRequired_x100000',
+                'pointsRequired_x100'
+              ),
+            };
+          })
+        );
       }
       if (!vidSnap.empty) {
         setPublicVideos(vidSnap.docs.map((d) => d.data() as PublicVideoCampaign));
       }
       if (settingsSnap.exists()) {
-        setSettings(normalizeSettings(settingsSnap.data() as Partial<AppSettings>));
+        setSettings(normalizeSettings(settingsSnap.data() as Record<string, unknown>));
       }
       if (lbSnap.exists()) {
         const entries = lbSnap.data()?.entries;
         if (Array.isArray(entries) && entries.length > 0) {
-          setLeaderboard(entries as LeaderboardEntry[]);
+          setLeaderboard(
+            entries.map((entry) => {
+              const e = entry as Record<string, unknown>;
+              return {
+                ...(e as unknown as LeaderboardEntry),
+                points_x100000: readPointsUnits(e, 'points_x100000', 'points_x100'),
+              };
+            })
+          );
         }
+      }
+      if (!gamesSnap.empty) {
+        const items = gamesSnap.docs
+          .map((d) => d.data() as GameCatalogItem)
+          .sort((a, b) => (a.sortOrder ?? 99) - (b.sortOrder ?? 99));
+        setGamesCatalog(items);
+      }
+      if (gameSettingsSnap.exists()) {
+        setGameSettings(normalizeGameSettings(gameSettingsSnap.data() as Partial<GameSettings>));
       }
     } catch {
       // Fallback to initial public catalog constants until Admin seeds Firestore
     }
+
+    try {
+      const publicGames = await workersApi.fetchGamesCatalog();
+      if (Array.isArray(publicGames.games) && publicGames.games.length > 0) {
+        setGamesCatalog(publicGames.games);
+      }
+      if (publicGames.settings) {
+        setGameSettings(normalizeGameSettings(publicGames.settings));
+      }
+    } catch {
+      // Workers optional when mounted standalone
+    }
   }, []);
 
   const loadSandboxState = useCallback((_asAdmin = false) => {
-    // Sandbox preview must never grant elevated admin privileges.
     setUser({ ...SANDBOX_USER, isAdmin: false });
     setWallet({ ...SANDBOX_WALLET });
     setTransactions([...SANDBOX_TRANSACTIONS]);
@@ -466,6 +657,11 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setSocialSnapshots([...SANDBOX_SOCIAL_SNAPSHOTS]);
     setAdRewardRecords([...SANDBOX_AD_RECORDS]);
     setRemoteAdStatus(null);
+    setGamesCatalog([...INITIAL_GAMES_CATALOG]);
+    setGameSettings({ ...INITIAL_GAME_SETTINGS });
+    setGameProgress({ ...SANDBOX_GAME_PROGRESS });
+    setGameLedger([...SANDBOX_GAME_LEDGER]);
+    setAdminGameSessions([]);
     setRemoteAnalytics(null);
     setRecharges([...SANDBOX_RECHARGES]);
     setGiftCards([...INITIAL_GIFT_CARDS]);
@@ -539,7 +735,6 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
           };
         }
 
-        // Single-owner admin authorization is verified strictly server-side on Cloudflare Workers.
         if (fbUser.emailVerified) {
           try {
             const sessionRes = await workersApi.verifyAdminSession();
@@ -562,19 +757,34 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       try {
         const walletSnap = await getDoc(doc(db, 'wallets', uid));
         if (walletSnap.exists()) {
-          const w = walletSnap.data();
+          const w = walletSnap.data() as Record<string, unknown>;
           setWallet({
             uid,
-            availablePoints_x100: Number(w.availablePoints_x100 ?? 0),
-            pendingPoints_x100: Number(w.pendingPoints_x100 ?? 0),
-            redeemedPoints_x100: Number(w.redeemedPoints_x100 ?? 0),
-            lifetimeEarnedPoints_x100: Number(w.lifetimeEarnedPoints_x100 ?? 0),
-            qualifyingEarnedPoints_x100: Number(w.qualifyingEarnedPoints_x100 ?? 0),
-            todayEarnedPoints_x100: Number(w.todayEarnedPoints_x100 ?? 0),
-            lastEarnedDate: w.lastEarnedDate ?? getDhakaDateString(),
+            availablePoints_x100000: readPointsUnits(w, 'availablePoints_x100000', 'availablePoints_x100'),
+            pendingPoints_x100000: readPointsUnits(w, 'pendingPoints_x100000', 'pendingPoints_x100'),
+            redeemedPoints_x100000: readPointsUnits(w, 'redeemedPoints_x100000', 'redeemedPoints_x100'),
+            lifetimeEarnedPoints_x100000: readPointsUnits(
+              w,
+              'lifetimeEarnedPoints_x100000',
+              'lifetimeEarnedPoints_x100'
+            ),
+            qualifyingEarnedPoints_x100000: readPointsUnits(
+              w,
+              'qualifyingEarnedPoints_x100000',
+              'qualifyingEarnedPoints_x100'
+            ),
+            todayEarnedPoints_x100000: readPointsUnits(
+              w,
+              'todayEarnedPoints_x100000',
+              'todayEarnedPoints_x100'
+            ),
+            lastEarnedDate: String(w.lastEarnedDate ?? getDhakaDateString()),
             rewardedVideosToday: Number(w.rewardedVideosToday ?? 0),
-            rewardedVideoDate: w.rewardedVideoDate ?? getDhakaDateString(),
-            updatedAt: w.updatedAt?.toDate?.()?.toISOString?.() || new Date().toISOString(),
+            rewardedVideoDate: String(w.rewardedVideoDate ?? getDhakaDateString()),
+            precisionVersion: Number(w.precisionVersion ?? 2),
+            updatedAt:
+              (w.updatedAt as { toDate?: () => Date } | undefined)?.toDate?.()?.toISOString?.() ||
+              String(w.updatedAt || new Date().toISOString()),
           });
         } else {
           setWallet({
@@ -600,13 +810,15 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         );
         setTransactions(
           txSnap.docs.map((d) => {
-            const data = d.data();
+            const data = d.data() as Record<string, unknown>;
             return {
-              ...(data as WalletTransaction),
-              transactionId: data.transactionId || d.id,
-              points_x100: Number(data.points_x100 ?? 0),
+              ...(data as unknown as WalletTransaction),
+              transactionId: String(data.transactionId || d.id),
+              points_x100000: readPointsUnits(data, 'points_x100000', 'points_x100'),
               metadata: (data.metadata as Record<string, unknown>) || {},
-              createdAt: data.createdAt?.toDate?.()?.toISOString?.() || String(data.createdAt || new Date().toISOString()),
+              createdAt:
+                (data.createdAt as { toDate?: () => Date } | undefined)?.toDate?.()?.toISOString?.() ||
+                String(data.createdAt || new Date().toISOString()),
             };
           })
         );
@@ -629,82 +841,124 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
         setQuizAttempts(
           attemptsSnap.docs.map((d) => {
-            const data = d.data();
+            const data = d.data() as Record<string, unknown>;
             return {
-              ...(data as QuizAttempt),
-              attemptId: data.attemptId || d.id,
-              pointsAwarded_x100: Number(data.pointsAwarded_x100 ?? 0),
-              createdAt: data.createdAt?.toDate?.()?.toISOString?.() || String(data.createdAt || new Date().toISOString()),
+              ...(data as unknown as QuizAttempt),
+              attemptId: String(data.attemptId || d.id),
+              pointsAwarded_x100000: readPointsUnits(data, 'pointsAwarded_x100000', 'pointsAwarded_x100'),
+              createdAt:
+                (data.createdAt as { toDate?: () => Date } | undefined)?.toDate?.()?.toISOString?.() ||
+                String(data.createdAt || new Date().toISOString()),
             };
           })
         );
         setCheckins(
           checkinsSnap.docs.map((d) => {
-            const data = d.data();
+            const data = d.data() as Record<string, unknown>;
             return {
-              ...(data as DailyCheckin),
-              checkinId: data.checkinId || d.id,
-              rewardPoints_x100: Number(data.rewardPoints_x100 ?? 0),
-              createdAt: data.createdAt?.toDate?.()?.toISOString?.() || String(data.createdAt || new Date().toISOString()),
+              ...(data as unknown as DailyCheckin),
+              checkinId: String(data.checkinId || d.id),
+              rewardPoints_x100000: readPointsUnits(data, 'rewardPoints_x100000', 'rewardPoints_x100'),
+              createdAt:
+                (data.createdAt as { toDate?: () => Date } | undefined)?.toDate?.()?.toISOString?.() ||
+                String(data.createdAt || new Date().toISOString()),
             };
           })
         );
         setReferrals(
           refSnap.docs.map((d) => {
-            const data = d.data();
+            const data = d.data() as Record<string, unknown>;
             return {
-              ...(data as ReferralRecord),
-              referralId: data.referralId || d.id,
-              qualifyingPoints_x100: Number(data.qualifyingPoints_x100 ?? 0),
-              qualificationThreshold_x100: Number(data.qualificationThreshold_x100 ?? 500000),
-              rewardPoints_x100: Number(data.rewardPoints_x100 ?? 50000),
-              createdAt: data.createdAt?.toDate?.()?.toISOString?.() || String(data.createdAt || new Date().toISOString()),
+              ...(data as unknown as ReferralRecord),
+              referralId: String(data.referralId || d.id),
+              qualifyingPoints_x100000: readPointsUnits(
+                data,
+                'qualifyingPoints_x100000',
+                'qualifyingPoints_x100'
+              ),
+              qualificationThreshold_x100000:
+                readPointsUnits(data, 'qualificationThreshold_x100000', 'qualificationThreshold_x100') ||
+                CONFIRMED_REWARDS_X100000.REFERRAL_THRESHOLD,
+              rewardPoints_x100000:
+                readPointsUnits(data, 'rewardPoints_x100000', 'rewardPoints_x100') ||
+                CONFIRMED_REWARDS_X100000.REFERRAL_BONUS,
+              createdAt:
+                (data.createdAt as { toDate?: () => Date } | undefined)?.toDate?.()?.toISOString?.() ||
+                String(data.createdAt || new Date().toISOString()),
             };
           })
         );
-        setMyReferralRecord(myRefSnap.exists() ? (myRefSnap.data() as ReferralRecord) : null);
+        if (myRefSnap.exists()) {
+          const mr = myRefSnap.data() as Record<string, unknown>;
+          setMyReferralRecord({
+            ...(mr as unknown as ReferralRecord),
+            qualifyingPoints_x100000: readPointsUnits(
+              mr,
+              'qualifyingPoints_x100000',
+              'qualifyingPoints_x100'
+            ),
+            qualificationThreshold_x100000:
+              readPointsUnits(mr, 'qualificationThreshold_x100000', 'qualificationThreshold_x100') ||
+              CONFIRMED_REWARDS_X100000.REFERRAL_THRESHOLD,
+            rewardPoints_x100000:
+              readPointsUnits(mr, 'rewardPoints_x100000', 'rewardPoints_x100') ||
+              CONFIRMED_REWARDS_X100000.REFERRAL_BONUS,
+          });
+        } else {
+          setMyReferralRecord(null);
+        }
         setSocialVideos(
           subSnap.docs.map((d) => {
-            const data = d.data();
+            const data = d.data() as Record<string, unknown>;
             return {
-              ...(data as SocialVideoSubmission),
-              submissionId: data.submissionId || d.id,
+              ...(data as unknown as SocialVideoSubmission),
+              submissionId: String(data.submissionId || d.id),
               rewardedMilestones: Number(data.rewardedMilestones ?? 0),
-              pointsEarned_x100: Number(data.pointsEarned_x100 ?? 0),
-              createdAt: data.createdAt?.toDate?.()?.toISOString?.() || String(data.createdAt || new Date().toISOString()),
+              pointsEarned_x100000: readPointsUnits(data, 'pointsEarned_x100000', 'pointsEarned_x100'),
+              createdAt:
+                (data.createdAt as { toDate?: () => Date } | undefined)?.toDate?.()?.toISOString?.() ||
+                String(data.createdAt || new Date().toISOString()),
             };
           })
         );
         setRecharges(
           rchSnap.docs.map((d) => {
-            const data = d.data();
+            const data = d.data() as Record<string, unknown>;
             return {
-              ...(data as RechargeRequest),
-              requestId: data.requestId || d.id,
-              pointsRequired_x100: Number(data.pointsRequired_x100 ?? 0),
-              createdAt: data.createdAt?.toDate?.()?.toISOString?.() || String(data.createdAt || new Date().toISOString()),
+              ...(data as unknown as RechargeRequest),
+              requestId: String(data.requestId || d.id),
+              pointsRequired_x100000: readPointsUnits(data, 'pointsRequired_x100000', 'pointsRequired_x100'),
+              createdAt:
+                (data.createdAt as { toDate?: () => Date } | undefined)?.toDate?.()?.toISOString?.() ||
+                String(data.createdAt || new Date().toISOString()),
             };
           })
         );
         setGiftRedemptions(
           giftRedSnap.docs.map((d) => {
-            const data = d.data();
+            const data = d.data() as Record<string, unknown>;
             return {
-              ...(data as GiftCardRedemption),
-              redemptionId: data.redemptionId || d.id,
-              pointsRequired_x100: Number(data.pointsRequired_x100 ?? 0),
-              createdAt: data.createdAt?.toDate?.()?.toISOString?.() || String(data.createdAt || new Date().toISOString()),
+              ...(data as unknown as GiftCardRedemption),
+              redemptionId: String(data.redemptionId || d.id),
+              pointsRequired_x100000: readPointsUnits(data, 'pointsRequired_x100000', 'pointsRequired_x100'),
+              createdAt:
+                (data.createdAt as { toDate?: () => Date } | undefined)?.toDate?.()?.toISOString?.() ||
+                String(data.createdAt || new Date().toISOString()),
             };
           })
         );
         setAdRewardRecords(
           adSnap.docs.map((d) => {
-            const data = d.data();
+            const data = d.data() as Record<string, unknown>;
             return {
-              ...(data as AdRewardRecord),
-              recordId: data.recordId || d.id,
-              rewardPoints_x100: Number(data.pointsAwarded_x100 ?? data.rewardPoints_x100 ?? 0),
-              createdAt: data.createdAt?.toDate?.()?.toISOString?.() || String(data.createdAt || new Date().toISOString()),
+              ...(data as unknown as AdRewardRecord),
+              recordId: String(data.recordId || d.id),
+              rewardPoints_x100000:
+                readPointsUnits(data, 'pointsAwarded_x100000', 'pointsAwarded_x100') ||
+                readPointsUnits(data, 'rewardPoints_x100000', 'rewardPoints_x100'),
+              createdAt:
+                (data.createdAt as { toDate?: () => Date } | undefined)?.toDate?.()?.toISOString?.() ||
+                String(data.createdAt || new Date().toISOString()),
             };
           })
         );
@@ -713,20 +967,27 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
 
       try {
-        const remoteStatus = await workersApi.getAdStatus();
+        const [remoteStatus, gamesSummary] = await Promise.all([
+          workersApi.getAdStatus(),
+          workersApi.fetchGamesRewardsSummary(),
+        ]);
         setRemoteAdStatus({
           completedToday: remoteStatus.videosCompletedToday,
           remainingToday: remoteStatus.remainingVideosToday,
-          pointsEarnedToday_x100: remoteStatus.pointsEarnedToday_x100,
+          pointsEarnedToday_x100000: remoteStatus.pointsEarnedToday_x100000,
           dailyLimit: remoteStatus.dailyLimit,
-          dailyMaxPoints_x100: remoteStatus.dailyMaxPoints_x100,
-          rewardPerAd_x100: remoteStatus.rewardPerVideo_x100,
+          dailyMaxPoints_x100000: remoteStatus.dailyMaxPoints_x100000,
+          rewardPerAd_x100000: remoteStatus.rewardPerVideo_x100000,
           dhakaDate: remoteStatus.dhakaDate,
           resetTimezone: 'Asia/Dhaka',
           providerConfigured: remoteStatus.providerConfigured,
           providerName: settings.adProviderName,
           campaignEnabled: remoteStatus.campaignEnabled,
         });
+        setGameSettings(normalizeGameSettings(gamesSummary.settings));
+        setGameProgress(gamesSummary.progress);
+        setGamesCatalog(gamesSummary.games);
+        setGameLedger(gamesSummary.recentLedger);
       } catch {
         // Workers optional when mounted separately
       }
@@ -735,13 +996,14 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       if (profileData?.isAdmin) {
         try {
-          const [analytics, overview] = await Promise.all([
+          const [analytics, overview, gamesOverview] = await Promise.all([
             workersApi.getAdminAnalytics(),
             workersApi.getAdminOverview(),
+            workersApi.adminGetGamesOverview().catch(() => null),
           ]);
           setRemoteAnalytics({
-            totalIssuedPoints_x100: analytics.totalIssuedPoints_x100,
-            breakdown_x100: analytics.breakdown_x100,
+            totalIssuedPoints_x100000: analytics.totalIssuedPoints_x100000,
+            breakdown_x100000: analytics.breakdown_x100000,
           });
           setQuizAttempts(analytics.quizAttempts);
           setAdRewardRecords(analytics.adRecords);
@@ -749,6 +1011,13 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
           setSocialVideos(analytics.socialSubmissions);
           setSocialSnapshots(analytics.socialSnapshots);
           setFraudAlerts(analytics.fraudAlerts);
+
+          if (gamesOverview) {
+            setGameSettings(normalizeGameSettings(gamesOverview.settings));
+            setGamesCatalog(gamesOverview.catalog);
+            setAdminGameSessions(gamesOverview.sessions);
+            setGameLedger(gamesOverview.ledger);
+          }
 
           setAdminUsersList(
             overview.users.map((u) => ({
@@ -1052,7 +1321,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     questionId: string,
     selectedIndex: number,
     durationMs: number
-  ): Promise<ActionResult & { isCorrect?: boolean; correctIndex?: number; awarded_x100?: number }> => {
+  ): Promise<ActionResult & { isCorrect?: boolean; correctIndex?: number; awarded_x100000?: number }> => {
     if (!user || mode === 'guest') {
       requireAuthOrPrompt('/quiz', 'Earn Quiz Points');
       return { ok: false, message: t.errors.unauthorized };
@@ -1070,7 +1339,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
             ok: true,
             isCorrect: res.isCorrect,
             correctIndex: res.correctIndex,
-            awarded_x100: res.pointsAwarded_x100,
+            awarded_x100000: res.pointsAwarded_x100000,
             message: res.message,
           };
         } catch (err: unknown) {
@@ -1095,7 +1364,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
 
       const isCorrect = challenge.correctIndex === selectedIndex;
-      const awarded_x100 = isCorrect ? challenge.points_x100 : 0;
+      const awarded_x100000 = isCorrect ? challenge.points_x100000 : 0;
       const attemptId = `qa_${Date.now()}`;
       const attempt: QuizAttempt = {
         attemptId,
@@ -1105,20 +1374,20 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         questionPrompt: challenge.prompt,
         selectedIndex,
         isCorrect,
-        pointsAwarded_x100: awarded_x100,
+        pointsAwarded_x100000: awarded_x100000,
         durationMs,
         createdAt: new Date().toISOString(),
       };
       setQuizAttempts((prev) => [attempt, ...prev]);
 
-      if (awarded_x100 > 0) {
+      if (awarded_x100000 > 0) {
         const txnId = `TXN-${Date.now().toString().slice(-6)}`;
         setWallet((w) => ({
           ...w,
-          availablePoints_x100: w.availablePoints_x100 + awarded_x100,
-          lifetimeEarnedPoints_x100: w.lifetimeEarnedPoints_x100 + awarded_x100,
-          qualifyingEarnedPoints_x100: w.qualifyingEarnedPoints_x100 + awarded_x100,
-          todayEarnedPoints_x100: w.todayEarnedPoints_x100 + awarded_x100,
+          availablePoints_x100000: w.availablePoints_x100000 + awarded_x100000,
+          lifetimeEarnedPoints_x100000: w.lifetimeEarnedPoints_x100000 + awarded_x100000,
+          qualifyingEarnedPoints_x100000: w.qualifyingEarnedPoints_x100000 + awarded_x100000,
+          todayEarnedPoints_x100000: w.todayEarnedPoints_x100000 + awarded_x100000,
           updatedAt: new Date().toISOString(),
         }));
         setTransactions((prev) => [
@@ -1126,12 +1395,12 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
             transactionId: txnId,
             userId: user.uid,
             type: 'QUIZ_REWARD',
-            points_x100: awarded_x100,
+            points_x100000: awarded_x100000,
             status: 'completed',
             source: 'quiz_challenge',
             referenceId: questionId,
             idempotencyKey: `quiz_${user.uid}_${questionId}`,
-            description: `Quiz Challenge verified reward (+${formatPointsX100(awarded_x100)} pts)`,
+            description: `Quiz Challenge verified reward (+${formatPointsX100000(awarded_x100000)} pts)`,
             metadata: { questionId, categoryId: challenge.categoryId },
             createdAt: new Date().toISOString(),
           },
@@ -1143,9 +1412,9 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         ok: true,
         isCorrect,
         correctIndex: challenge.correctIndex,
-        awarded_x100,
+        awarded_x100000,
         message: isCorrect
-          ? `Correct! +${formatPointsX100(awarded_x100)} points credited.`
+          ? `Correct! +${formatPointsX100000(awarded_x100000)} points credited.`
           : 'Incorrect answer (0 points).',
       };
     } finally {
@@ -1180,13 +1449,13 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
       const nextStreak = (checkins[0]?.streakCount ?? 0) + 1;
       let bonusType: DailyCheckin['bonusType'] = 'daily';
-      let reward_x100 = settings.checkinDailyPoints_x100;
+      let reward_x100000 = settings.checkinDailyPoints_x100000;
       if (nextStreak % 30 === 0) {
         bonusType = 'monthly';
-        reward_x100 += settings.checkinMonthlyBonus_x100;
+        reward_x100000 += settings.checkinMonthlyBonus_x100000;
       } else if (nextStreak % 7 === 0) {
         bonusType = 'weekly';
-        reward_x100 += settings.checkinWeeklyBonus_x100;
+        reward_x100000 += settings.checkinWeeklyBonus_x100000;
       }
 
       const record: DailyCheckin = {
@@ -1194,17 +1463,17 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         userId: user.uid,
         dhakaDate: todayDhaka,
         streakCount: nextStreak,
-        rewardPoints_x100: reward_x100,
+        rewardPoints_x100000: reward_x100000,
         bonusType,
         createdAt: new Date().toISOString(),
       };
       setCheckins((prev) => [record, ...prev]);
       setWallet((w) => ({
         ...w,
-        availablePoints_x100: w.availablePoints_x100 + reward_x100,
-        lifetimeEarnedPoints_x100: w.lifetimeEarnedPoints_x100 + reward_x100,
-        qualifyingEarnedPoints_x100: w.qualifyingEarnedPoints_x100 + reward_x100,
-        todayEarnedPoints_x100: w.todayEarnedPoints_x100 + reward_x100,
+        availablePoints_x100000: w.availablePoints_x100000 + reward_x100000,
+        lifetimeEarnedPoints_x100000: w.lifetimeEarnedPoints_x100000 + reward_x100000,
+        qualifyingEarnedPoints_x100000: w.qualifyingEarnedPoints_x100000 + reward_x100000,
+        todayEarnedPoints_x100000: w.todayEarnedPoints_x100000 + reward_x100000,
         updatedAt: new Date().toISOString(),
       }));
       setTransactions((prev) => [
@@ -1212,7 +1481,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
           transactionId: `TXN-${Date.now().toString().slice(-6)}`,
           userId: user.uid,
           type: 'DAILY_CHECKIN',
-          points_x100: reward_x100,
+          points_x100000: reward_x100000,
           status: 'completed',
           source: 'daily_checkin',
           referenceId: record.checkinId,
@@ -1225,7 +1494,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       ]);
       return {
         ok: true,
-        message: `Day ${nextStreak} check-in complete! +${formatPointsX100(reward_x100)} points.`,
+        message: `Day ${nextStreak} check-in complete! +${formatPointsX100000(reward_x100000)} points.`,
       };
     } finally {
       setBusyAction(null);
@@ -1311,9 +1580,9 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         referredName: user.displayName,
         referralCode: clean,
         status: 'pending',
-        qualifyingPoints_x100: wallet.qualifyingEarnedPoints_x100,
-        qualificationThreshold_x100: settings.referralQualificationThreshold_x100,
-        rewardPoints_x100: settings.referralRewardPoints_x100,
+        qualifyingPoints_x100000: wallet.qualifyingEarnedPoints_x100000,
+        qualificationThreshold_x100000: settings.referralQualificationThreshold_x100000,
+        rewardPoints_x100000: settings.referralRewardPoints_x100000,
         qualificationReason: 'Awaiting 5,000 qualifying earned points',
         createdAt: new Date().toISOString(),
       });
@@ -1379,7 +1648,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         creditedViews: 0,
         remainderViews: 0,
         rewardedMilestones: 0,
-        pointsEarned_x100: 0,
+        pointsEarned_x100000: 0,
         createdAt: new Date().toISOString(),
       };
       setSocialVideos((prev) => [newSub, ...prev]);
@@ -1477,7 +1746,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const calc = calculateSocialViewRewards(
         simulatedApiViews,
         sub.creditedViews,
-        settings.socialPointsPer500Views_x100
+        settings.socialPointsPer500Views_x100000
       );
 
       const nowIso = new Date().toISOString();
@@ -1492,7 +1761,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
                 creditedViews: calc.newCreditedViews,
                 remainderViews: calc.remainderViews,
                 rewardedMilestones: item.rewardedMilestones + calc.eligibleNewBlocks,
-                pointsEarned_x100: item.pointsEarned_x100 + calc.newlyEarnedPoints_x100,
+                pointsEarned_x100000: item.pointsEarned_x100000 + calc.newlyEarnedPoints_x100000,
                 providerReference: providerRef,
                 lastSyncedAt: nowIso,
               }
@@ -1511,20 +1780,20 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
           newlyVerifiedViews: simulatedApiViews,
           rewardedMilestones: calc.eligibleNewBlocks,
           remainingViews: calc.remainderViews,
-          pointsAwarded_x100: calc.newlyEarnedPoints_x100,
+          pointsAwarded_x100000: calc.newlyEarnedPoints_x100000,
           providerReference: providerRef,
           verifiedAt: nowIso,
         },
         ...prev,
       ]);
 
-      if (calc.newlyEarnedPoints_x100 > 0) {
+      if (calc.newlyEarnedPoints_x100000 > 0) {
         setWallet((w) => ({
           ...w,
-          availablePoints_x100: w.availablePoints_x100 + calc.newlyEarnedPoints_x100,
-          lifetimeEarnedPoints_x100: w.lifetimeEarnedPoints_x100 + calc.newlyEarnedPoints_x100,
-          qualifyingEarnedPoints_x100: w.qualifyingEarnedPoints_x100 + calc.newlyEarnedPoints_x100,
-          todayEarnedPoints_x100: w.todayEarnedPoints_x100 + calc.newlyEarnedPoints_x100,
+          availablePoints_x100000: w.availablePoints_x100000 + calc.newlyEarnedPoints_x100000,
+          lifetimeEarnedPoints_x100000: w.lifetimeEarnedPoints_x100000 + calc.newlyEarnedPoints_x100000,
+          qualifyingEarnedPoints_x100000: w.qualifyingEarnedPoints_x100000 + calc.newlyEarnedPoints_x100000,
+          todayEarnedPoints_x100000: w.todayEarnedPoints_x100000 + calc.newlyEarnedPoints_x100000,
           updatedAt: nowIso,
         }));
         setTransactions((prev) => [
@@ -1532,12 +1801,12 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
             transactionId: `TXN-${Date.now().toString().slice(-6)}`,
             userId: user.uid,
             type: 'SOCIAL_VIDEO_REWARD',
-            points_x100: calc.newlyEarnedPoints_x100,
+            points_x100000: calc.newlyEarnedPoints_x100000,
             status: 'completed',
             source: `social_${sub.platform}`,
             referenceId: submissionId,
             idempotencyKey: `social_${submissionId}_${calc.newCreditedViews}`,
-            description: `${sub.platform} milestone: +${formatPointsX100(calc.newlyEarnedPoints_x100)} pts (${calc.remainderViews} remainder carried forward)`,
+            description: `${sub.platform} milestone: +${formatPointsX100000(calc.newlyEarnedPoints_x100000)} pts (${calc.remainderViews} remainder carried forward)`,
             metadata: {
               videoId: sub.videoId,
               rewardedMilestones: calc.eligibleNewBlocks,
@@ -1551,12 +1820,274 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       return {
         ok: true,
-        message: `Sandbox Sync: ${simulatedApiViews.toLocaleString()} views -> +${formatPointsX100(calc.newlyEarnedPoints_x100)} pts credited, ${calc.remainderViews} views remaining.`,
+        message: `Sandbox Sync: ${simulatedApiViews.toLocaleString()} views -> +${formatPointsX100000(calc.newlyEarnedPoints_x100000)} pts credited, ${calc.remainderViews} views remaining.`,
       };
     } finally {
       setBusyAction(null);
     }
   };
+
+  // --- Games Arcade Actions ---
+  const refreshGamesSummary = useCallback(async () => {
+    if (mode !== 'firebase' || !auth.currentUser) return;
+    try {
+      const summary = await workersApi.fetchGamesRewardsSummary();
+      setGameSettings(normalizeGameSettings(summary.settings));
+      setGameProgress(summary.progress);
+      setGamesCatalog(summary.games);
+      setGameLedger(summary.recentLedger);
+    } catch {
+      // Ignore transient offline errors
+    }
+  }, [mode]);
+
+  const startGameSession = useCallback(
+    async (
+      gameId: string
+    ): Promise<{ ok: boolean; session?: GameSessionRecord; rewardsActive?: boolean; message?: string }> => {
+      if (mode === 'guest' || !user) {
+        // Guests play 2048 freely in the browser without creating server reward sessions.
+        return { ok: false, rewardsActive: false, message: t.games.guestPlayNote };
+      }
+
+      if (mode === 'firebase') {
+        try {
+          const res = await workersApi.startGameSession(gameId);
+          setGameSettings(normalizeGameSettings(res.settings));
+          setGameProgress(res.progress);
+          return {
+            ok: true,
+            session: res.session,
+            rewardsActive: res.rewardsActive,
+          };
+        } catch (err: unknown) {
+          return {
+            ok: false,
+            message: mapServerError(err instanceof Error ? err.message : 'Unable to start game session.'),
+          };
+        }
+      }
+
+      // Sandbox Mode Session Simulation
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const dhakaDate = getDhakaDateString();
+      const session: GameSessionRecord = {
+        sessionId: `gsess_sandbox_${nowMs}`,
+        userId: user.uid,
+        gameId,
+        status: 'active',
+        dhakaDate,
+        startedAt: nowIso,
+        lastInteractionAt: nowIso,
+        lastHeartbeatAt: nowIso,
+        lastSequence: 0,
+        verifiedActiveSeconds: 0,
+        awardedMinutes: 0,
+        awardedPoints_x100000: 0,
+        bestScore: 0,
+        moveCount: 0,
+      };
+      sandboxGameStateRef.current = {
+        session,
+        lastAccountedMs: nowMs,
+        lastInteractionMs: nowMs,
+      };
+      setGameProgress((prev) => ({
+        ...prev,
+        dhakaDate,
+        activeSessionId: session.sessionId,
+        updatedAt: nowIso,
+      }));
+      return {
+        ok: true,
+        session,
+        rewardsActive: settings.campaignToggles.games && gameSettings.rewardEnabled,
+      };
+    },
+    [gameSettings.rewardEnabled, mapServerError, mode, settings.campaignToggles.games, t.games.guestPlayNote, user]
+  );
+
+  const sendGameSlice = useCallback(
+    async (
+      action: 'event' | 'heartbeat' | 'pause' | 'resume' | 'end',
+      payload: GameSlicePayload
+    ): Promise<(GameSliceResponse & { ok: true }) | { ok: false; message: string }> => {
+      if (mode === 'guest' || !user) {
+        return { ok: false, message: t.games.guestPlayNote };
+      }
+
+      if (mode === 'firebase') {
+        try {
+          let res: GameSliceResponse;
+          if (action === 'heartbeat') res = await workersApi.sendGameHeartbeat(payload);
+          else if (action === 'pause') res = await workersApi.pauseGameSession(payload);
+          else if (action === 'resume') res = await workersApi.resumeGameSession(payload);
+          else if (action === 'end') res = await workersApi.endGameSession(payload);
+          else res = await workersApi.sendGameEvent(payload);
+
+          setGameProgress(res.progress);
+          if (res.pointsAwarded_x100000 > 0) {
+            setWallet((w) => ({
+              ...w,
+              availablePoints_x100000: w.availablePoints_x100000 + res.pointsAwarded_x100000,
+              lifetimeEarnedPoints_x100000: w.lifetimeEarnedPoints_x100000 + res.pointsAwarded_x100000,
+              qualifyingEarnedPoints_x100000: w.qualifyingEarnedPoints_x100000 + res.pointsAwarded_x100000,
+              todayEarnedPoints_x100000: w.todayEarnedPoints_x100000 + res.pointsAwarded_x100000,
+              updatedAt: new Date().toISOString(),
+            }));
+            refreshGamesSummary().catch(() => undefined);
+          }
+          return { ok: true, ...res };
+        } catch (err: unknown) {
+          return {
+            ok: false,
+            message: mapServerError(err instanceof Error ? err.message : 'Unable to sync game activity.'),
+          };
+        }
+      }
+
+      // Sandbox Mode Verification Simulation
+      const sb = sandboxGameStateRef.current;
+      if (!sb.session || sb.session.sessionId !== payload.sessionId) {
+        return { ok: false, message: 'Sandbox game session expired.' };
+      }
+      const nowMs = Date.now();
+      const nowIso = new Date(nowMs).toISOString();
+      const rawElapsedSec = Math.max(0, Math.floor((nowMs - sb.lastAccountedMs) / 1000));
+      const genuineMove = payload.eventType === 'move' && payload.boardChanged === true && !payload.isPaused && !payload.isGameOver;
+      const rewardsActive = settings.campaignToggles.games && gameSettings.rewardEnabled;
+      const isPlayable =
+        rewardsActive &&
+        (sb.session.status === 'active' || action === 'resume') &&
+        payload.isVisible &&
+        payload.isFocused &&
+        !payload.isPaused &&
+        !payload.isGameOver &&
+        !payload.isShowingAd;
+
+      let eligibleSec = 0;
+      let idlePaused = false;
+      if (isPlayable && rawElapsedSec > 0 && !gameProgress.dailyCapReached) {
+        if (genuineMove) {
+          eligibleSec = Math.min(rawElapsedSec, 25);
+        } else if (action !== 'event' || payload.eventType !== 'move') {
+          if (nowMs - sb.lastInteractionMs <= 35000) {
+            eligibleSec = Math.min(rawElapsedSec, 25);
+          } else {
+            idlePaused = true;
+          }
+        }
+      }
+
+      const calc = calculateGameMinuteRewards({
+        previousRemainderSeconds: gameProgress.remainderSeconds,
+        deltaActiveSeconds: eligibleSec,
+        minutesAwardedToday: gameProgress.minutesAwardedToday,
+        pointsAwardedToday_x100000: gameProgress.pointsAwardedToday_x100000,
+        activeSecondsToday: gameProgress.activeSecondsToday,
+        dailyMinutesLimit: gameSettings.dailyActiveLimitMinutes,
+        rewardPerMinute_x100000: gameSettings.rewardPerActiveMinute_x100000,
+      });
+
+      const nextStatus: GameSessionRecord['status'] =
+        action === 'end' ? 'ended' : action === 'pause' || payload.isPaused ? 'paused' : 'active';
+      const updatedSession: GameSessionRecord = {
+        ...sb.session,
+        status: nextStatus,
+        lastSequence: payload.sequence,
+        lastHeartbeatAt: nowIso,
+        lastInteractionAt: genuineMove ? nowIso : sb.session.lastInteractionAt,
+        verifiedActiveSeconds: sb.session.verifiedActiveSeconds + calc.addedEligibleSeconds,
+        awardedMinutes: sb.session.awardedMinutes + calc.completedMinutesAwarded,
+        awardedPoints_x100000: sb.session.awardedPoints_x100000 + calc.pointsAwarded_x100000,
+        bestScore: Math.max(sb.session.bestScore, Number(payload.score ?? 0)),
+        moveCount: sb.session.moveCount + (genuineMove ? 1 : 0),
+        ...(nextStatus === 'ended' ? { endedAt: nowIso } : {}),
+      };
+      sandboxGameStateRef.current = {
+        session: updatedSession,
+        lastAccountedMs: nowMs,
+        lastInteractionMs: genuineMove ? nowMs : sb.lastInteractionMs,
+      };
+
+      const nextProgress: GameUserProgress = {
+        ...gameProgress,
+        activeSecondsToday: calc.newActiveSecondsToday,
+        minutesAwardedToday: calc.newMinutesAwardedToday,
+        pointsAwardedToday_x100000: calc.newPointsAwardedToday_x100000,
+        remainderSeconds: calc.newRemainderSeconds,
+        dailyCapReached: calc.dailyCapReached,
+        activeSessionId: nextStatus === 'ended' ? null : updatedSession.sessionId,
+        updatedAt: nowIso,
+      };
+      setGameProgress(nextProgress);
+
+      if (calc.pointsAwarded_x100000 > 0) {
+        const txnId = `TXN-${nowMs.toString().slice(-6)}`;
+        setWallet((w) => ({
+          ...w,
+          availablePoints_x100000: w.availablePoints_x100000 + calc.pointsAwarded_x100000,
+          lifetimeEarnedPoints_x100000: w.lifetimeEarnedPoints_x100000 + calc.pointsAwarded_x100000,
+          qualifyingEarnedPoints_x100000: w.qualifyingEarnedPoints_x100000 + calc.pointsAwarded_x100000,
+          todayEarnedPoints_x100000: w.todayEarnedPoints_x100000 + calc.pointsAwarded_x100000,
+          updatedAt: nowIso,
+        }));
+        setTransactions((prev) => [
+          {
+            transactionId: txnId,
+            userId: user.uid,
+            type: 'GAME_REWARD',
+            points_x100000: calc.pointsAwarded_x100000,
+            status: 'completed',
+            source: `games_${updatedSession.gameId}`,
+            referenceId: updatedSession.sessionId,
+            idempotencyKey: `game_${updatedSession.sessionId}_${calc.newMinutesAwardedToday}`,
+            description: `2048 Classic active gameplay reward (${calc.completedMinutesAwarded} verified min · +${formatPointsX100000(calc.pointsAwarded_x100000)} pts)`,
+            metadata: { gameId: updatedSession.gameId, minutesAwarded: calc.completedMinutesAwarded },
+            createdAt: nowIso,
+          },
+          ...prev,
+        ]);
+        setGameLedger((prev) => [
+          {
+            ledgerId: `gled_${nowMs}`,
+            userId: user.uid,
+            gameId: updatedSession.gameId,
+            sessionId: updatedSession.sessionId,
+            dhakaDate: nextProgress.dhakaDate,
+            minutesAwarded: calc.completedMinutesAwarded,
+            pointsAwarded_x100000: calc.pointsAwarded_x100000,
+            transactionId: txnId,
+            createdAt: nowIso,
+          },
+          ...prev,
+        ]);
+      }
+
+      return {
+        ok: true,
+        session: updatedSession,
+        progress: nextProgress,
+        pointsAwarded_x100000: calc.pointsAwarded_x100000,
+        completedMinutesAwarded: calc.completedMinutesAwarded,
+        idlePaused,
+        dailyCapReached: calc.dailyCapReached,
+      };
+    },
+    [
+      gameProgress,
+      gameSettings.dailyActiveLimitMinutes,
+      gameSettings.rewardEnabled,
+      gameSettings.rewardPerActiveMinute_x100000,
+      mapServerError,
+      mode,
+      refreshGamesSummary,
+      settings.campaignToggles.games,
+      t.games.guestPlayNote,
+      user,
+    ]
+  );
 
   const requestMobileRecharge = async (
     operator: TelecomOperator,
@@ -1571,14 +2102,14 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return { ok: false, message: 'Enter a valid Bangladesh mobile number (e.g. 017XXXXXXXX).' };
     }
 
-    const pointsRequired_x100 = bdtToRequiredPointsX100(amountBdt, settings.conversionRateBdtPer100Pts);
-    if (pointsRequired_x100 < settings.minRedemptionPoints_x100) {
+    const pointsRequired_x100000 = bdtToRequiredPointsX100000(amountBdt, settings.conversionRateBdtPer100Pts);
+    if (pointsRequired_x100000 < settings.minRedemptionPoints_x100000) {
       return {
         ok: false,
-        message: `Minimum redemption is ${formatPointsX100(settings.minRedemptionPoints_x100)} points.`,
+        message: `Minimum redemption is ${formatPointsX100000(settings.minRedemptionPoints_x100000)} points.`,
       };
     }
-    if (wallet.availablePoints_x100 < pointsRequired_x100) {
+    if (wallet.availablePoints_x100000 < pointsRequired_x100000) {
       return { ok: false, message: 'Insufficient available points.' };
     }
 
@@ -1602,15 +2133,15 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         operator,
         phoneNumber: phoneNumber.trim(),
         amountBdt,
-        pointsRequired_x100,
+        pointsRequired_x100000,
         status: 'pending',
         createdAt: new Date().toISOString(),
       };
       setRecharges((prev) => [newReq, ...prev]);
       setWallet((w) => ({
         ...w,
-        availablePoints_x100: w.availablePoints_x100 - pointsRequired_x100,
-        pendingPoints_x100: w.pendingPoints_x100 + pointsRequired_x100,
+        availablePoints_x100000: w.availablePoints_x100000 - pointsRequired_x100000,
+        pendingPoints_x100000: w.pendingPoints_x100000 + pointsRequired_x100000,
         updatedAt: new Date().toISOString(),
       }));
       setTransactions((prev) => [
@@ -1618,7 +2149,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
           transactionId: `TXN-${Date.now().toString().slice(-6)}`,
           userId: user.uid,
           type: 'REDEMPTION',
-          points_x100: -pointsRequired_x100,
+          points_x100000: -pointsRequired_x100000,
           status: 'pending',
           source: 'mobile_recharge',
           referenceId: requestId,
@@ -1647,7 +2178,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     const card = giftCards.find((g) => g.id === giftCardId);
     if (!card || !card.active) return { ok: false, message: 'Gift card unavailable.' };
     if (card.stockCount <= 0) return { ok: false, message: 'Out of stock.' };
-    if (wallet.availablePoints_x100 < card.pointsRequired_x100) {
+    if (wallet.availablePoints_x100000 < card.pointsRequired_x100000) {
       return { ok: false, message: 'Insufficient available points.' };
     }
 
@@ -1675,7 +2206,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
           giftCardId,
           title: card.title,
           valueLabel: card.valueLabel,
-          pointsRequired_x100: card.pointsRequired_x100,
+          pointsRequired_x100000: card.pointsRequired_x100000,
           status: 'pending',
           createdAt: new Date().toISOString(),
         },
@@ -1683,8 +2214,8 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       ]);
       setWallet((w) => ({
         ...w,
-        availablePoints_x100: w.availablePoints_x100 - card.pointsRequired_x100,
-        pendingPoints_x100: w.pendingPoints_x100 + card.pointsRequired_x100,
+        availablePoints_x100000: w.availablePoints_x100000 - card.pointsRequired_x100000,
+        pendingPoints_x100000: w.pendingPoints_x100000 + card.pointsRequired_x100000,
         updatedAt: new Date().toISOString(),
       }));
       setTransactions((prev) => [
@@ -1692,7 +2223,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
           transactionId: `TXN-${Date.now().toString().slice(-6)}`,
           userId: user.uid,
           type: 'REDEMPTION',
-          points_x100: -card.pointsRequired_x100,
+          points_x100000: -card.pointsRequired_x100000,
           status: 'pending',
           source: 'gift_card_redemption',
           referenceId: redemptionId,
@@ -1733,19 +2264,19 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     if (mode === 'firebase') {
       try {
         await workersApi.configureAdminRewards({
-          quizPointsPerCorrect_x100: updated.quizPointsPerCorrect_x100,
+          quizPointsPerCorrect_x100000: updated.quizPointsPerCorrect_x100000,
           dailyQuizLimit: updated.dailyQuizLimit,
-          adPointsPerCompletion_x100: updated.adPointsPerCompletion_x100,
+          adPointsPerCompletion_x100000: updated.adPointsPerCompletion_x100000,
           dailyAdLimit: updated.dailyAdLimit,
-          adDailyMaxPoints_x100: updated.adDailyMaxPoints_x100,
-          referralRewardPoints_x100: updated.referralRewardPoints_x100,
-          referralQualificationThreshold_x100: updated.referralQualificationThreshold_x100,
-          socialPointsPer500Views_x100: updated.socialPointsPer500Views_x100,
-          checkinDailyPoints_x100: updated.checkinDailyPoints_x100,
-          checkinWeeklyBonus_x100: updated.checkinWeeklyBonus_x100,
-          checkinMonthlyBonus_x100: updated.checkinMonthlyBonus_x100,
-          minRedemptionPoints_x100: updated.minRedemptionPoints_x100,
-          dailyEarnCapPoints_x100: updated.dailyEarnCapPoints_x100,
+          adDailyMaxPoints_x100000: updated.adDailyMaxPoints_x100000,
+          referralRewardPoints_x100000: updated.referralRewardPoints_x100000,
+          referralQualificationThreshold_x100000: updated.referralQualificationThreshold_x100000,
+          socialPointsPer500Views_x100000: updated.socialPointsPer500Views_x100000,
+          checkinDailyPoints_x100000: updated.checkinDailyPoints_x100000,
+          checkinWeeklyBonus_x100000: updated.checkinWeeklyBonus_x100000,
+          checkinMonthlyBonus_x100000: updated.checkinMonthlyBonus_x100000,
+          minRedemptionPoints_x100000: updated.minRedemptionPoints_x100000,
+          dailyEarnCapPoints_x100000: updated.dailyEarnCapPoints_x100000,
           conversionRateBdtPer100Pts: updated.conversionRateBdtPer100Pts,
           campaignToggles: updated.campaignToggles,
           socialPlatforms: updated.socialPlatforms,
@@ -1762,6 +2293,49 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return { ok: true, message: 'Platform configuration saved & logged.' };
   };
 
+  const adminUpdateGameSettings = async (next: Partial<GameSettings>): Promise<ActionResult> => {
+    if (!user?.isAdmin) return { ok: false, message: t.errors.unauthorized };
+    if (mode === 'firebase') {
+      try {
+        const res = await workersApi.adminSaveGameSettings(next);
+        setGameSettings(normalizeGameSettings(res.settings));
+        if (firebaseUser) await loadFirebaseData(firebaseUser);
+        return { ok: true, message: res.message };
+      } catch (err: unknown) {
+        return {
+          ok: false,
+          message: mapServerError(err instanceof Error ? err.message : 'Unable to save Games configuration.'),
+        };
+      }
+    }
+    setGameSettings((prev) => normalizeGameSettings({ ...prev, ...next, updatedAt: new Date().toISOString() }));
+    return { ok: true, message: 'Games settings updated.' };
+  };
+
+  const adminUpsertGameCatalog = async (
+    game: Partial<GameCatalogItem> & { id: string }
+  ): Promise<ActionResult> => {
+    if (!user?.isAdmin) return { ok: false, message: t.errors.unauthorized };
+    if (mode === 'firebase') {
+      try {
+        const res = await workersApi.adminUpsertGameCatalog(game);
+        setGamesCatalog((prev) =>
+          prev.some((g) => g.id === res.game.id)
+            ? prev.map((g) => (g.id === res.game.id ? res.game : g))
+            : [...prev, res.game]
+        );
+        return { ok: true, message: `Updated ${res.game.title}.` };
+      } catch (err: unknown) {
+        return {
+          ok: false,
+          message: mapServerError(err instanceof Error ? err.message : 'Unable to update game catalog.'),
+        };
+      }
+    }
+    setGamesCatalog((prev) => prev.map((g) => (g.id === game.id ? { ...g, ...game } : g)));
+    return { ok: true, message: 'Game catalog updated.' };
+  };
+
   const adminAddQuizChallenge = async (
     challenge: Omit<QuizChallenge, 'id'> & { correctIndex: number }
   ): Promise<ActionResult> => {
@@ -1776,7 +2350,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
           promptBn: challenge.promptBn,
           options: challenge.options,
           optionsBn: challenge.optionsBn,
-          points_x100: challenge.points_x100,
+          points_x100000: challenge.points_x100000,
           timeLimitSec: challenge.timeLimitSec,
           correctIndex: challenge.correctIndex ?? 0,
         });
@@ -1796,7 +2370,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       promptBn: challenge.promptBn,
       options: challenge.options,
       optionsBn: challenge.optionsBn,
-      points_x100: challenge.points_x100,
+      points_x100000: challenge.points_x100000,
       timeLimitSec: challenge.timeLimitSec,
       active: challenge.active,
       correctIndex: challenge.correctIndex,
@@ -1896,7 +2470,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const adminUpdateGiftCardStock = async (
     giftCardId: string,
     stockCount: number,
-    pointsRequired_x100: number,
+    pointsRequired_x100000: number,
     active: boolean
   ): Promise<ActionResult> => {
     if (!user?.isAdmin) return { ok: false, message: t.errors.unauthorized };
@@ -1906,7 +2480,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       try {
         await workersApi.adminUpdateGiftCard(giftCardId, {
           stockCount,
-          pointsRequired_x100,
+          pointsRequired_x100000,
           active,
         });
       } catch (err: unknown) {
@@ -1916,14 +2490,14 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         };
       }
     }
-    const updated = { ...card, stockCount, pointsRequired_x100, active };
+    const updated = { ...card, stockCount, pointsRequired_x100000, active };
     setGiftCards((prev) => prev.map((g) => (g.id === giftCardId ? updated : g)));
     return { ok: true, message: 'Gift card inventory updated.' };
   };
 
   const adminAdjustUserPoints = async (
     targetUid: string,
-    deltaPoints_x100: number,
+    deltaPoints_x100000: number,
     reason: string
   ): Promise<ActionResult> => {
     if (!user?.isAdmin) return { ok: false, message: t.errors.unauthorized };
@@ -1931,11 +2505,11 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       return { ok: false, message: 'Server-side admin authorization required.' };
     }
     try {
-      await workersApi.adminAdjustUserPoints(targetUid, deltaPoints_x100, reason);
+      await workersApi.adminAdjustUserPoints(targetUid, deltaPoints_x100000, reason);
       if (firebaseUser) await loadFirebaseData(firebaseUser);
       return {
         ok: true,
-        message: `Wallet adjusted by ${formatPointsX100(deltaPoints_x100, { signed: true })} pts.`,
+        message: `Wallet adjusted by ${formatPointsX100000(deltaPoints_x100000, { signed: true })} pts.`,
       };
     } catch (err: unknown) {
       return {
@@ -2053,6 +2627,11 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         socialSnapshots,
         adRewardRecords,
         adStatus,
+        gamesCatalog,
+        gameSettings,
+        gameProgress,
+        gameLedger,
+        adminGameSessions,
         recharges,
         giftCards,
         giftRedemptions,
@@ -2092,10 +2671,15 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         submitSocialVideoUrl,
         syncSocialVideo,
         loadSocialFeedPage,
+        refreshGamesSummary,
+        startGameSession,
+        sendGameSlice,
         requestMobileRecharge,
         requestGiftCardRedemption,
         markNotificationRead,
         adminSaveSettings,
+        adminUpdateGameSettings,
+        adminUpsertGameCatalog,
         adminAddQuizChallenge,
         adminDeleteQuizChallenge,
         adminProcessRecharge,

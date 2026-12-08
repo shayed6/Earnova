@@ -6,8 +6,8 @@ import { useRewards } from '../context/RewardsContext';
 import { TransactionType } from '../types/rewards';
 import {
   formatBdtAmount,
-  formatPointsX100,
-  formatPointsX100AsBdt,
+  formatPointsX100000,
+  formatPointsX100000AsBdt,
   resolveEffectiveBdtPer100Pts,
 } from '../utils/points';
 
@@ -32,7 +32,7 @@ export const WalletTransactionsView: React.FC<{ focusLedger?: boolean }> = ({ fo
   });
 
   const effectiveRate = resolveEffectiveBdtPer100Pts(settings.conversionRateBdtPer100Pts);
-  const bdtValue = formatPointsX100AsBdt(wallet.availablePoints_x100, effectiveRate);
+  const bdtValue = formatPointsX100000AsBdt(wallet.availablePoints_x100000, effectiveRate);
 
   return (
     <div className="space-y-6">
@@ -57,31 +57,31 @@ export const WalletTransactionsView: React.FC<{ focusLedger?: boolean }> = ({ fo
         <div className="glossy-navy-card rounded-2xl p-5 text-white">
           <div className="text-xs text-white/75 mb-1">{t.dashboard.availablePoints}</div>
           <div className="text-2xl font-bold tabular-nums">
-            {formatPointsX100(wallet.availablePoints_x100)}
+            {formatPointsX100000(wallet.availablePoints_x100000)}
           </div>
           <div className="text-[11px] text-white/75 mt-1 tabular-nums">≈ ৳{bdtValue} {t.common.bdt}</div>
         </div>
         <div className="glass-surface rounded-2xl p-5">
           <div className="text-xs text-[#0B1F45]/60 mb-1">{t.dashboard.pendingPoints}</div>
           <div className="text-2xl font-bold text-[#F5A623] tabular-nums">
-            {formatPointsX100(wallet.pendingPoints_x100)}
+            {formatPointsX100000(wallet.pendingPoints_x100000)}
           </div>
           <div className="text-[11px] text-[#0B1F45]/50 mt-1">In verification / fulfillment</div>
         </div>
         <div className="glass-surface rounded-2xl p-5">
           <div className="text-xs text-[#0B1F45]/60 mb-1">{t.dashboard.redeemedPoints}</div>
           <div className="text-2xl font-bold text-[#174EA6] tabular-nums">
-            {formatPointsX100(wallet.redeemedPoints_x100)}
+            {formatPointsX100000(wallet.redeemedPoints_x100000)}
           </div>
           <div className="text-[11px] text-[#0B1F45]/50 mt-1">Completed payouts</div>
         </div>
         <div className="glass-surface rounded-2xl p-5">
           <div className="text-xs text-[#0B1F45]/60 mb-1">{t.dashboard.lifetimeEarned}</div>
           <div className="text-2xl font-bold text-[#16A36A] tabular-nums">
-            {formatPointsX100(wallet.lifetimeEarnedPoints_x100)}
+            {formatPointsX100000(wallet.lifetimeEarnedPoints_x100000)}
           </div>
           <div className="text-[11px] text-[#0B1F45]/50 mt-1 tabular-nums">
-            Qualifying (Referral): {formatPointsX100(wallet.qualifyingEarnedPoints_x100)} {t.common.pts}
+            Qualifying (Referral): {formatPointsX100000(wallet.qualifyingEarnedPoints_x100000)} {t.common.pts}
           </div>
         </div>
       </div>
@@ -123,6 +123,7 @@ export const WalletTransactionsView: React.FC<{ focusLedger?: boolean }> = ({ fo
             >
               <option value="all">All Types</option>
               <option value="QUIZ_REWARD">QUIZ_REWARD</option>
+              <option value="GAME_REWARD">GAME_REWARD</option>
               <option value="REWARD_VIDEO">REWARD_VIDEO</option>
               <option value="REFERRAL_REWARD">REFERRAL_REWARD</option>
               <option value="SOCIAL_VIDEO_REWARD">SOCIAL_VIDEO_REWARD</option>
@@ -189,10 +190,10 @@ export const WalletTransactionsView: React.FC<{ focusLedger?: boolean }> = ({ fo
                     </td>
                     <td
                       className={`py-3.5 px-6 text-right font-mono font-bold tabular-nums whitespace-nowrap ${
-                        tx.points_x100 >= 0 ? 'text-[#16A36A]' : 'text-[#0B1F45]'
+                        tx.points_x100000 >= 0 ? 'text-[#16A36A]' : 'text-[#0B1F45]'
                       }`}
                     >
-                      {formatPointsX100(tx.points_x100, { signed: true })} {t.common.pts}
+                      {formatPointsX100000(tx.points_x100000, { signed: true })} {t.common.pts}
                     </td>
                   </tr>
                 ))}

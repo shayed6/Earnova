@@ -1,12 +1,17 @@
 import { AtomicWrite, FirestoreStore, WorkersEnv } from '../repositories/firestoreRest';
 import { fetchOfficialSocialMetrics, SocialMetricResult, SupportedPlatform } from './socialAdapters';
 
+export const POINTS_SCALE = 100000;
+export const LEGACY_POINTS_SCALE = 100;
+export const LEGACY_TO_V2_MULTIPLIER = 1000;
+
 export type WalletTransactionType =
   | 'QUIZ_REWARD'
   | 'REWARD_VIDEO'
   | 'REFERRAL_REWARD'
   | 'SOCIAL_VIDEO_REWARD'
   | 'DAILY_CHECKIN'
+  | 'GAME_REWARD'
   | 'REDEMPTION'
   | 'ADMIN_ADJUSTMENT';
 
@@ -15,6 +20,7 @@ export const QUALIFYING_REWARD_TYPES = new Set<WalletTransactionType>([
   'REWARD_VIDEO',
   'SOCIAL_VIDEO_REWARD',
   'DAILY_CHECKIN',
+  'GAME_REWARD',
 ]);
 
 export interface CampaignToggles {
@@ -23,20 +29,21 @@ export interface CampaignToggles {
   checkin: boolean;
   referral: boolean;
   social: boolean;
+  games: boolean;
 }
 
 export interface GlobalRewardSettings {
-  quizPointsPerCorrect_x100: number;
+  quizPointsPerCorrect_x100000: number;
   dailyQuizLimit: number;
-  adPointsPerCompletion_x100: number;
+  adPointsPerCompletion_x100000: number;
   dailyAdLimit: number;
-  adDailyMaxPoints_x100: number;
-  referralRewardPoints_x100: number;
-  referralQualificationThreshold_x100: number;
-  socialPointsPer500Views_x100: number;
-  checkinDailyPoints_x100: number;
-  checkinWeeklyBonus_x100: number;
-  checkinMonthlyBonus_x100: number;
+  adDailyMaxPoints_x100000: number;
+  referralRewardPoints_x100000: number;
+  referralQualificationThreshold_x100000: number;
+  socialPointsPer500Views_x100000: number;
+  checkinDailyPoints_x100000: number;
+  checkinWeeklyBonus_x100000: number;
+  checkinMonthlyBonus_x100000: number;
   conversionRateBdtPer100Pts: number;
   campaignToggles: CampaignToggles;
   socialPlatforms?: Array<{
@@ -49,18 +56,18 @@ export interface GlobalRewardSettings {
 export const BDT_PER_POINT = 0.005;
 export const BDT_PER_100_POINTS = 0.5;
 
-export const CONFIRMED_DEFAULTS_X100: GlobalRewardSettings = {
-  quizPointsPerCorrect_x100: 5, // 0.05 pts
+export const CONFIRMED_DEFAULTS_X100000: GlobalRewardSettings = {
+  quizPointsPerCorrect_x100000: 5000, // 0.05 pts
   dailyQuizLimit: 100,
-  adPointsPerCompletion_x100: 500, // 5.00 pts
+  adPointsPerCompletion_x100000: 500000, // 5.00 pts
   dailyAdLimit: 5,
-  adDailyMaxPoints_x100: 2500, // 25.00 pts
-  referralRewardPoints_x100: 50000, // 500.00 pts
-  referralQualificationThreshold_x100: 500000, // 5,000.00 pts
-  socialPointsPer500Views_x100: 3000, // 30.00 pts
-  checkinDailyPoints_x100: 1500, // 15.00 pts
-  checkinWeeklyBonus_x100: 6000, // 60.00 pts
-  checkinMonthlyBonus_x100: 25000, // 250.00 pts
+  adDailyMaxPoints_x100000: 2500000, // 25.00 pts
+  referralRewardPoints_x100000: 50000000, // 500.00 pts
+  referralQualificationThreshold_x100000: 500000000, // 5,000.00 pts
+  socialPointsPer500Views_x100000: 3000000, // 30.00 pts
+  checkinDailyPoints_x100000: 1500000, // 15.00 pts
+  checkinWeeklyBonus_x100000: 6000000, // 60.00 pts
+  checkinMonthlyBonus_x100000: 25000000, // 250.00 pts
   conversionRateBdtPer100Pts: BDT_PER_100_POINTS, // 100 pts = 0.50 BDT (1 pt = 0.005 BDT)
   campaignToggles: {
     quiz: true,
@@ -68,8 +75,78 @@ export const CONFIRMED_DEFAULTS_X100: GlobalRewardSettings = {
     checkin: true,
     referral: true,
     social: true,
+    games: true,
   },
 };
+
+export function migratePointsX100ToX100000(oldPointsX100: number): number {
+  if (!Number.isFinite(oldPointsX100)) return 0;
+  return Math.trunc(oldPointsX100) * LEGACY_TO_V2_MULTIPLIER;
+}
+
+export function readPointsUnits(
+  doc: Record<string, unknown> | undefined | null,
+  v2Key: string,
+  legacyKey: string,
+  fallback = 0
+): number {
+  if (!doc) return fallback;
+  if (doc[v2Key] !== undefined && doc[v2Key] !== null) {
+    const v2 = Number(doc[v2Key]);
+    if (Number.isFinite(v2)) return Math.trunc(v2);
+  }
+  if (doc[legacyKey] !== undefined && doc[legacyKey] !== null) {
+    const legacy = Number(doc[legacyKey]);
+    if (Number.isFinite(legacy)) return migratePointsX100ToX100000(legacy);
+  }
+  return fallback;
+}
+
+export function normalizeWalletToV2(
+  walletDoc: Record<string, unknown> | undefined | null,
+  uid: string,
+  dhakaToday: string
+): Record<string, unknown> {
+  if (!walletDoc) {
+    return {
+      uid,
+      availablePoints_x100000: 0,
+      pendingPoints_x100000: 0,
+      redeemedPoints_x100000: 0,
+      lifetimeEarnedPoints_x100000: 0,
+      qualifyingEarnedPoints_x100000: 0,
+      todayEarnedPoints_x100000: 0,
+      lastEarnedDate: dhakaToday,
+      rewardedVideosToday: 0,
+      rewardedVideoDate: dhakaToday,
+      precisionVersion: 2,
+      updatedAt: new Date().toISOString(),
+    };
+  }
+  return {
+    uid: String(walletDoc.uid || uid),
+    availablePoints_x100000: readPointsUnits(walletDoc, 'availablePoints_x100000', 'availablePoints_x100'),
+    pendingPoints_x100000: readPointsUnits(walletDoc, 'pendingPoints_x100000', 'pendingPoints_x100'),
+    redeemedPoints_x100000: readPointsUnits(walletDoc, 'redeemedPoints_x100000', 'redeemedPoints_x100'),
+    lifetimeEarnedPoints_x100000: readPointsUnits(walletDoc, 'lifetimeEarnedPoints_x100000', 'lifetimeEarnedPoints_x100'),
+    qualifyingEarnedPoints_x100000: readPointsUnits(walletDoc, 'qualifyingEarnedPoints_x100000', 'qualifyingEarnedPoints_x100'),
+    todayEarnedPoints_x100000: readPointsUnits(walletDoc, 'todayEarnedPoints_x100000', 'todayEarnedPoints_x100'),
+    lastEarnedDate: String(walletDoc.lastEarnedDate || dhakaToday),
+    rewardedVideosToday: Number(walletDoc.rewardedVideosToday ?? 0),
+    rewardedVideoDate: String(walletDoc.rewardedVideoDate || dhakaToday),
+    precisionVersion: 2,
+    updatedAt: String(walletDoc.updatedAt || new Date().toISOString()),
+  };
+}
+
+export function normalizeTransactionToV2(tx: Record<string, unknown>): Record<string, unknown> {
+  const points_x100000 = readPointsUnits(tx, 'points_x100000', 'points_x100');
+  const { points_x100: _legacy, ...rest } = tx;
+  return {
+    ...rest,
+    points_x100000,
+  };
+}
 
 export function resolveEffectiveBdtPer100Pts(
   configuredRate: unknown,
@@ -85,25 +162,35 @@ export function resolveEffectiveBdtPer100Pts(
   return Math.round(numeric * 100) / 100;
 }
 
-export function pointsX100ToBdt(
-  pointsX100: number,
+export function pointsX100000ToBdtExact(
+  pointsX100000: number,
   bdtPer100Pts: number = BDT_PER_100_POINTS
 ): number {
-  if (!Number.isFinite(pointsX100)) return 0;
-  const safeX100 = Math.trunc(pointsX100);
+  if (!Number.isFinite(pointsX100000)) return 0;
+  const safeUnits = Math.trunc(pointsX100000);
   const ratePoishaPer100Pts = Math.round(resolveEffectiveBdtPer100Pts(bdtPer100Pts, true) * 100);
-  const poisha = (safeX100 * ratePoishaPer100Pts) / 10000;
+  return (safeUnits * ratePoishaPer100Pts) / 1_000_000_000;
+}
+
+export function pointsX100000ToBdt(
+  pointsX100000: number,
+  bdtPer100Pts: number = BDT_PER_100_POINTS
+): number {
+  if (!Number.isFinite(pointsX100000)) return 0;
+  const safeUnits = Math.trunc(pointsX100000);
+  const ratePoishaPer100Pts = Math.round(resolveEffectiveBdtPer100Pts(bdtPer100Pts, true) * 100);
+  const poisha = (safeUnits * ratePoishaPer100Pts) / 10_000_000;
   return Math.round(poisha) / 100;
 }
 
-export function formatBdtFromPointsX100(
-  pointsX100: number,
+export function formatBdtFromPointsX100000(
+  pointsX100000: number,
   bdtPer100Pts: number = BDT_PER_100_POINTS
 ): string {
-  return pointsX100ToBdt(pointsX100, bdtPer100Pts).toFixed(2);
+  return pointsX100000ToBdt(pointsX100000, bdtPer100Pts).toFixed(2);
 }
 
-export function bdtToRequiredPointsX100(
+export function bdtToRequiredPointsX100000(
   amountBdt: number,
   bdtPer100Pts: number = BDT_PER_100_POINTS
 ): number {
@@ -111,13 +198,20 @@ export function bdtToRequiredPointsX100(
   const amountPoisha = Math.round(amountBdt * 100);
   const ratePoishaPer100Pts = Math.round(resolveEffectiveBdtPer100Pts(bdtPer100Pts, true) * 100);
   const requiredWholePoints = Math.ceil((amountPoisha * 100) / ratePoishaPer100Pts);
-  return requiredWholePoints * 100;
+  return requiredWholePoints * POINTS_SCALE;
 }
 
-export function formatX100(pointsX100: number): string {
-  const safe = Math.round(pointsX100);
-  const whole = safe / 100;
-  return whole % 1 === 0 ? whole.toLocaleString('en-US') : whole.toFixed(2);
+export function formatX100000(pointsX100000: number): string {
+  const safe = Math.trunc(pointsX100000 || 0);
+  const abs = Math.abs(safe);
+  const sign = safe < 0 ? '-' : '';
+  const whole = Math.floor(abs / POINTS_SCALE);
+  const rem = abs % POINTS_SCALE;
+  if (rem === 0) return `${sign}${whole.toLocaleString('en-US')}`;
+  const rawFrac = String(rem).padStart(5, '0');
+  const trimmed = rawFrac.replace(/0+$/, '');
+  const frac = rem % 1000 === 0 && trimmed.length < 2 ? rawFrac.slice(0, 2) : trimmed;
+  return `${sign}${whole.toLocaleString('en-US')}.${frac}`;
 }
 
 export function getDhakaDate(date = new Date()): string {
@@ -133,21 +227,62 @@ export async function getGlobalSettings(db: FirestoreStore): Promise<GlobalRewar
   const doc = (await db.getDoc('app_settings', 'global')) || {};
   const rawToggles = (doc.campaignToggles as Partial<CampaignToggles> | undefined) || {};
   return {
-    quizPointsPerCorrect_x100: Number(doc.quizPointsPerCorrect_x100 ?? CONFIRMED_DEFAULTS_X100.quizPointsPerCorrect_x100),
-    dailyQuizLimit: Number(doc.dailyQuizLimit ?? CONFIRMED_DEFAULTS_X100.dailyQuizLimit),
-    adPointsPerCompletion_x100: Number(doc.adPointsPerCompletion_x100 ?? CONFIRMED_DEFAULTS_X100.adPointsPerCompletion_x100),
-    dailyAdLimit: Number(doc.dailyAdLimit ?? CONFIRMED_DEFAULTS_X100.dailyAdLimit),
-    adDailyMaxPoints_x100: Number(doc.adDailyMaxPoints_x100 ?? CONFIRMED_DEFAULTS_X100.adDailyMaxPoints_x100),
-    referralRewardPoints_x100: Number(doc.referralRewardPoints_x100 ?? CONFIRMED_DEFAULTS_X100.referralRewardPoints_x100),
-    referralQualificationThreshold_x100: Number(
-      doc.referralQualificationThreshold_x100 ?? CONFIRMED_DEFAULTS_X100.referralQualificationThreshold_x100
+    quizPointsPerCorrect_x100000: readPointsUnits(
+      doc,
+      'quizPointsPerCorrect_x100000',
+      'quizPointsPerCorrect_x100',
+      CONFIRMED_DEFAULTS_X100000.quizPointsPerCorrect_x100000
     ),
-    socialPointsPer500Views_x100: Number(
-      doc.socialPointsPer500Views_x100 ?? CONFIRMED_DEFAULTS_X100.socialPointsPer500Views_x100
+    dailyQuizLimit: Number(doc.dailyQuizLimit ?? CONFIRMED_DEFAULTS_X100000.dailyQuizLimit),
+    adPointsPerCompletion_x100000: readPointsUnits(
+      doc,
+      'adPointsPerCompletion_x100000',
+      'adPointsPerCompletion_x100',
+      CONFIRMED_DEFAULTS_X100000.adPointsPerCompletion_x100000
     ),
-    checkinDailyPoints_x100: Number(doc.checkinDailyPoints_x100 ?? CONFIRMED_DEFAULTS_X100.checkinDailyPoints_x100),
-    checkinWeeklyBonus_x100: Number(doc.checkinWeeklyBonus_x100 ?? CONFIRMED_DEFAULTS_X100.checkinWeeklyBonus_x100),
-    checkinMonthlyBonus_x100: Number(doc.checkinMonthlyBonus_x100 ?? CONFIRMED_DEFAULTS_X100.checkinMonthlyBonus_x100),
+    dailyAdLimit: Number(doc.dailyAdLimit ?? CONFIRMED_DEFAULTS_X100000.dailyAdLimit),
+    adDailyMaxPoints_x100000: readPointsUnits(
+      doc,
+      'adDailyMaxPoints_x100000',
+      'adDailyMaxPoints_x100',
+      CONFIRMED_DEFAULTS_X100000.adDailyMaxPoints_x100000
+    ),
+    referralRewardPoints_x100000: readPointsUnits(
+      doc,
+      'referralRewardPoints_x100000',
+      'referralRewardPoints_x100',
+      CONFIRMED_DEFAULTS_X100000.referralRewardPoints_x100000
+    ),
+    referralQualificationThreshold_x100000: readPointsUnits(
+      doc,
+      'referralQualificationThreshold_x100000',
+      'referralQualificationThreshold_x100',
+      CONFIRMED_DEFAULTS_X100000.referralQualificationThreshold_x100000
+    ),
+    socialPointsPer500Views_x100000: readPointsUnits(
+      doc,
+      'socialPointsPer500Views_x100000',
+      'socialPointsPer500Views_x100',
+      CONFIRMED_DEFAULTS_X100000.socialPointsPer500Views_x100000
+    ),
+    checkinDailyPoints_x100000: readPointsUnits(
+      doc,
+      'checkinDailyPoints_x100000',
+      'checkinDailyPoints_x100',
+      CONFIRMED_DEFAULTS_X100000.checkinDailyPoints_x100000
+    ),
+    checkinWeeklyBonus_x100000: readPointsUnits(
+      doc,
+      'checkinWeeklyBonus_x100000',
+      'checkinWeeklyBonus_x100',
+      CONFIRMED_DEFAULTS_X100000.checkinWeeklyBonus_x100000
+    ),
+    checkinMonthlyBonus_x100000: readPointsUnits(
+      doc,
+      'checkinMonthlyBonus_x100000',
+      'checkinMonthlyBonus_x100',
+      CONFIRMED_DEFAULTS_X100000.checkinMonthlyBonus_x100000
+    ),
     conversionRateBdtPer100Pts: resolveEffectiveBdtPer100Pts(
       doc.conversionRateBdtPer100Pts,
       doc.conversionRateV2
@@ -158,6 +293,7 @@ export async function getGlobalSettings(db: FirestoreStore): Promise<GlobalRewar
       checkin: rawToggles.checkin ?? true,
       referral: rawToggles.referral ?? true,
       social: rawToggles.social ?? true,
+      games: rawToggles.games ?? true,
     },
     ...(Array.isArray(doc.socialPlatforms)
       ? {
@@ -172,9 +308,9 @@ export async function applyAtomicWalletLedger(
   params: {
     userId: string;
     type: WalletTransactionType;
-    pointsDelta_x100: number;
-    pendingDelta_x100?: number;
-    redeemedDelta_x100?: number;
+    pointsDelta_x100000: number;
+    pendingDelta_x100000?: number;
+    redeemedDelta_x100000?: number;
     source: string;
     referenceId: string;
     idempotencyKey: string;
@@ -188,50 +324,43 @@ export async function applyAtomicWalletLedger(
     skipReferralEvaluation?: boolean;
   }
 ) {
-  if (!Number.isInteger(params.pointsDelta_x100)) {
-    throw new Error('INVALID_INTEGER_POINTS_X100');
+  if (!Number.isInteger(params.pointsDelta_x100000)) {
+    throw new Error('INVALID_INTEGER_POINTS_X100000');
   }
 
   const txnId = params.idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
   const existingWallet = await db.getDoc('wallets', params.userId);
   const dhakaToday = params.dhakaDateOverride || getDhakaDate();
 
-  const current = existingWallet || {
-    uid: params.userId,
-    availablePoints_x100: 0,
-    pendingPoints_x100: 0,
-    redeemedPoints_x100: 0,
-    lifetimeEarnedPoints_x100: 0,
-    qualifyingEarnedPoints_x100: 0,
-    todayEarnedPoints_x100: 0,
-    lastEarnedDate: dhakaToday,
-    rewardedVideosToday: 0,
-    rewardedVideoDate: dhakaToday,
-  };
+  const current = normalizeWalletToV2(existingWallet, params.userId, dhakaToday);
 
-  const availablePoints_x100 = Number(current.availablePoints_x100 ?? 0) + params.pointsDelta_x100;
-  if (availablePoints_x100 < 0) {
+  const availablePoints_x100000 =
+    Number(current.availablePoints_x100000 ?? 0) + params.pointsDelta_x100000;
+  if (availablePoints_x100000 < 0) {
     throw new Error('INSUFFICIENT_POINTS');
   }
 
   const sameEarnDay = current.lastEarnedDate === dhakaToday;
-  const todayEarnedPoints_x100 =
-    params.pointsDelta_x100 > 0
-      ? (sameEarnDay ? Number(current.todayEarnedPoints_x100 ?? 0) : 0) + params.pointsDelta_x100
+  const todayEarnedPoints_x100000 =
+    params.pointsDelta_x100000 > 0
+      ? (sameEarnDay ? Number(current.todayEarnedPoints_x100000 ?? 0) : 0) + params.pointsDelta_x100000
       : sameEarnDay
-        ? Number(current.todayEarnedPoints_x100 ?? 0)
+        ? Number(current.todayEarnedPoints_x100000 ?? 0)
         : 0;
 
   const sameAdDay = current.rewardedVideoDate === dhakaToday;
   const rewardedVideosToday =
     (sameAdDay ? Number(current.rewardedVideosToday ?? 0) : 0) + (params.adCountIncrement ?? 0);
 
-  const isQualifyingCredit = params.pointsDelta_x100 > 0 && QUALIFYING_REWARD_TYPES.has(params.type);
-  const qualifyingEarnedPoints_x100 =
-    Number(current.qualifyingEarnedPoints_x100 ?? 0) + (isQualifyingCredit ? params.pointsDelta_x100 : 0);
+  const isQualifyingCredit =
+    params.pointsDelta_x100000 > 0 && QUALIFYING_REWARD_TYPES.has(params.type);
+  const qualifyingEarnedPoints_x100000 =
+    Number(current.qualifyingEarnedPoints_x100000 ?? 0) +
+    (isQualifyingCredit ? params.pointsDelta_x100000 : 0);
 
-  const lifetimeEarnedPoints_x100 =
-    Number(current.lifetimeEarnedPoints_x100 ?? 0) + (params.pointsDelta_x100 > 0 ? params.pointsDelta_x100 : 0);
+  const lifetimeEarnedPoints_x100000 =
+    Number(current.lifetimeEarnedPoints_x100000 ?? 0) +
+    (params.pointsDelta_x100000 > 0 ? params.pointsDelta_x100000 : 0);
 
   const nowIso = new Date().toISOString();
 
@@ -245,7 +374,7 @@ export async function applyAtomicWalletLedger(
         transactionId: txnId,
         userId: params.userId,
         type: params.type,
-        points_x100: params.pointsDelta_x100,
+        points_x100000: params.pointsDelta_x100000,
         status: params.status || 'completed',
         source: params.source,
         referenceId: params.referenceId,
@@ -261,15 +390,22 @@ export async function applyAtomicWalletLedger(
       docId: params.userId,
       data: {
         uid: params.userId,
-        availablePoints_x100,
-        pendingPoints_x100: Math.max(0, Number(current.pendingPoints_x100 ?? 0) + (params.pendingDelta_x100 ?? 0)),
-        redeemedPoints_x100: Math.max(0, Number(current.redeemedPoints_x100 ?? 0) + (params.redeemedDelta_x100 ?? 0)),
-        lifetimeEarnedPoints_x100,
-        qualifyingEarnedPoints_x100,
-        todayEarnedPoints_x100,
+        availablePoints_x100000,
+        pendingPoints_x100000: Math.max(
+          0,
+          Number(current.pendingPoints_x100000 ?? 0) + (params.pendingDelta_x100000 ?? 0)
+        ),
+        redeemedPoints_x100000: Math.max(
+          0,
+          Number(current.redeemedPoints_x100000 ?? 0) + (params.redeemedDelta_x100000 ?? 0)
+        ),
+        lifetimeEarnedPoints_x100000,
+        qualifyingEarnedPoints_x100000,
+        todayEarnedPoints_x100000,
         lastEarnedDate: dhakaToday,
         rewardedVideosToday,
         rewardedVideoDate: dhakaToday,
+        precisionVersion: 2,
         updatedAt: nowIso,
       },
     },
@@ -283,8 +419,8 @@ export async function applyAtomicWalletLedger(
 
   return {
     transactionId: txnId,
-    availablePoints_x100,
-    qualifyingEarnedPoints_x100,
+    availablePoints_x100000,
+    qualifyingEarnedPoints_x100000,
     rewardedVideosToday,
   };
 }
@@ -307,11 +443,10 @@ export async function processGuestQuizCheck(
   const correctIndex = Number(secret.correctIndex);
   const isCorrect = correctIndex === selectedIndex;
 
-  // Guest mode NEVER awards points or creates wallet/ledger/attempt documents.
   return {
     isCorrect,
     correctIndex,
-    pointsAwarded_x100: 0,
+    pointsAwarded_x100000: 0,
     guestMode: true,
   };
 }
@@ -350,7 +485,12 @@ export async function processQuizSubmission(
   }
 
   const dailyQuizLimit = settings.dailyQuizLimit;
-  const recentAttempts = await db.queryByUser('quiz_attempts', 'userId', uid, Math.max(150, dailyQuizLimit + 10));
+  const recentAttempts = await db.queryByUser(
+    'quiz_attempts',
+    'userId',
+    uid,
+    Math.max(150, dailyQuizLimit + 10)
+  );
   const dhakaToday = getDhakaDate();
   const todayCount = recentAttempts.filter((a) => {
     const raw = typeof a.createdAt === 'string' ? a.createdAt : '';
@@ -367,10 +507,19 @@ export async function processQuizSubmission(
 
   const correctIndex = Number(secret.correctIndex);
   const isCorrect = correctIndex === selectedIndex;
-  const rewardPerCorrect_x100 = Number(
-    secret.points_x100 ?? challenge.points_x100 ?? settings.quizPointsPerCorrect_x100
-  );
-  const pointsAwarded_x100 = isCorrect ? rewardPerCorrect_x100 : 0;
+  const rewardPerCorrect_x100000 =
+    readPointsUnits(
+      secret,
+      'points_x100000',
+      'points_x100',
+      readPointsUnits(
+        challenge,
+        'points_x100000',
+        'points_x100',
+        settings.quizPointsPerCorrect_x100000
+      )
+    );
+  const pointsAwarded_x100000 = isCorrect ? rewardPerCorrect_x100000 : 0;
   const nowIso = new Date().toISOString();
 
   const attemptWrite: AtomicWrite = {
@@ -385,21 +534,21 @@ export async function processQuizSubmission(
       questionPrompt: challenge.prompt || '',
       selectedIndex,
       isCorrect,
-      pointsAwarded_x100,
+      pointsAwarded_x100000,
       durationMs,
       createdAt: nowIso,
     },
   };
 
-  if (pointsAwarded_x100 > 0) {
+  if (pointsAwarded_x100000 > 0) {
     const ledgerRes = await applyAtomicWalletLedger(db, {
       userId: uid,
       type: 'QUIZ_REWARD',
-      pointsDelta_x100: pointsAwarded_x100,
+      pointsDelta_x100000: pointsAwarded_x100000,
       source: 'quiz_challenge',
       referenceId: questionId,
       idempotencyKey: `quiz_${uid}_${questionId}`,
-      description: `Quiz Challenge verified reward (+${formatX100(pointsAwarded_x100)} pts)`,
+      description: `Quiz Challenge verified reward (+${formatX100000(pointsAwarded_x100000)} pts)`,
       metadata: {
         questionId,
         categoryId: challenge.categoryId || '',
@@ -411,13 +560,13 @@ export async function processQuizSubmission(
     return {
       isCorrect,
       correctIndex,
-      pointsAwarded_x100,
+      pointsAwarded_x100000,
       transactionId: ledgerRes.transactionId,
     };
   }
 
   await db.commitAtomic([attemptWrite]);
-  return { isCorrect, correctIndex, pointsAwarded_x100: 0 };
+  return { isCorrect, correctIndex, pointsAwarded_x100000: 0 };
 }
 
 export async function signAdCallbackPayload(
@@ -481,9 +630,9 @@ export async function getRewardVideoStatus(
   const sameDay = wallet?.rewardedVideoDate === dhakaDate;
   const videosCompletedToday = sameDay ? Number(wallet?.rewardedVideosToday ?? 0) : 0;
   const remainingVideosToday = Math.max(0, settings.dailyAdLimit - videosCompletedToday);
-  const pointsEarnedToday_x100 = Math.min(
-    settings.adDailyMaxPoints_x100,
-    videosCompletedToday * settings.adPointsPerCompletion_x100
+  const pointsEarnedToday_x100000 = Math.min(
+    settings.adDailyMaxPoints_x100000,
+    videosCompletedToday * settings.adPointsPerCompletion_x100000
   );
   const providerConfigured = Boolean(
     env.AD_PROVIDER_HMAC_SECRET && env.ADMOB_SSV_ENABLED !== 'false'
@@ -495,12 +644,12 @@ export async function getRewardVideoStatus(
     providerAvailable: providerConfigured && settings.campaignToggles.ads && !dailyLimitReached,
     campaignEnabled: settings.campaignToggles.ads,
     dailyLimitReached,
-    rewardPerVideo_x100: settings.adPointsPerCompletion_x100,
+    rewardPerVideo_x100000: settings.adPointsPerCompletion_x100000,
     dailyLimit: settings.dailyAdLimit,
-    dailyMaxPoints_x100: settings.adDailyMaxPoints_x100,
+    dailyMaxPoints_x100000: settings.adDailyMaxPoints_x100000,
     videosCompletedToday,
     remainingVideosToday,
-    pointsEarnedToday_x100,
+    pointsEarnedToday_x100000,
     dhakaDate,
     resetNotice: 'Resets daily at 00:00 Asia/Dhaka',
   };
@@ -533,8 +682,8 @@ export async function preflightRewardVideoSession(
     placementId: 'reward_main',
     dhakaDate: status.dhakaDate,
     remainingVideosToday: status.remainingVideosToday,
-    rewardPerVideo_x100: status.rewardPerVideo_x100,
-    pointsCreditedOnPreflight_x100: 0,
+    rewardPerVideo_x100000: status.rewardPerVideo_x100000,
+    pointsCreditedOnPreflight_x100000: 0,
     requiresSsvCallback: true,
   };
 }
@@ -610,8 +759,8 @@ export async function processRewardVideoCallback(
     throw new Error('DAILY_AD_LIMIT_REACHED');
   }
 
-  const reward_x100 = settings.adPointsPerCompletion_x100;
-  if ((videosCompletedToday + 1) * reward_x100 > settings.adDailyMaxPoints_x100) {
+  const reward_x100000 = settings.adPointsPerCompletion_x100000;
+  if ((videosCompletedToday + 1) * reward_x100000 > settings.adDailyMaxPoints_x100000) {
     throw new Error('DAILY_AD_LIMIT_REACHED');
   }
 
@@ -626,7 +775,7 @@ export async function processRewardVideoCallback(
       provider: payload.providerName || 'ssv_network',
       providerTransactionId,
       placementId,
-      pointsAwarded_x100: reward_x100,
+      rewardPoints_x100000: reward_x100000,
       dhakaDate: dhakaToday,
       status: 'verified',
       createdAt: nowIso,
@@ -636,11 +785,11 @@ export async function processRewardVideoCallback(
   const ledger = await applyAtomicWalletLedger(db, {
     userId,
     type: 'REWARD_VIDEO',
-    pointsDelta_x100: reward_x100,
+    pointsDelta_x100000: reward_x100000,
     source: payload.providerName || 'reward_video_ssv',
     referenceId: providerTransactionId,
     idempotencyKey: `ad_ssv_${providerTransactionId}`,
-    description: `Verified Reward Video Ad (+${formatX100(reward_x100)} pts)`,
+    description: `Verified Reward Video Ad (+${formatX100000(reward_x100000)} pts)`,
     metadata: {
       placementId,
       providerTransactionId,
@@ -654,7 +803,7 @@ export async function processRewardVideoCallback(
   return {
     recordId: adRecordId,
     transactionId: ledger.transactionId,
-    pointsAwarded_x100: reward_x100,
+    pointsAwarded_x100000: reward_x100000,
     videosCompletedToday: ledger.rewardedVideosToday,
     remainingVideosToday: Math.max(0, settings.dailyAdLimit - ledger.rewardedVideosToday),
     dhakaDate: dhakaToday,
@@ -726,7 +875,11 @@ export async function registerReferralLink(
   }
 
   const wallet = await db.getDoc('wallets', referredUid);
-  const qualifyingPoints_x100 = Number(wallet?.qualifyingEarnedPoints_x100 ?? 0);
+  const qualifyingPoints_x100000 = readPointsUnits(
+    wallet,
+    'qualifyingEarnedPoints_x100000',
+    'qualifyingEarnedPoints_x100'
+  );
   const nowIso = new Date().toISOString();
 
   await db.commitAtomic([
@@ -739,11 +892,12 @@ export async function registerReferralLink(
         referrerUid,
         referredUid,
         referredName: String(referredUser.displayName || 'Member'),
+        referralCode: cleanCode,
         referralCodeUsed: cleanCode,
         status: 'pending',
-        qualifyingPoints_x100,
-        thresholdPoints_x100: settings.referralQualificationThreshold_x100,
-        rewardPoints_x100: settings.referralRewardPoints_x100,
+        qualifyingPoints_x100000,
+        qualificationThreshold_x100000: settings.referralQualificationThreshold_x100000,
+        rewardPoints_x100000: settings.referralRewardPoints_x100000,
         createdAt: nowIso,
       },
     },
@@ -774,16 +928,30 @@ export async function evaluateReferralQualification(db: FirestoreStore, referred
 
   const settings = await getGlobalSettings(db);
   const wallet = await db.getDoc('wallets', referredUid);
-  const qualifyingPoints_x100 = Number(wallet?.qualifyingEarnedPoints_x100 ?? 0);
-  const threshold_x100 = Number(referral.thresholdPoints_x100 ?? settings.referralQualificationThreshold_x100);
-  const bonus_x100 = Number(referral.rewardPoints_x100 ?? settings.referralRewardPoints_x100);
+  const qualifyingPoints_x100000 = readPointsUnits(
+    wallet,
+    'qualifyingEarnedPoints_x100000',
+    'qualifyingEarnedPoints_x100'
+  );
+  const threshold_x100000 = readPointsUnits(
+    referral,
+    'qualificationThreshold_x100000',
+    'thresholdPoints_x100',
+    settings.referralQualificationThreshold_x100000
+  );
+  const bonus_x100000 = readPointsUnits(
+    referral,
+    'rewardPoints_x100000',
+    'rewardPoints_x100',
+    settings.referralRewardPoints_x100000
+  );
 
-  if (qualifyingPoints_x100 < threshold_x100) {
+  if (qualifyingPoints_x100000 < threshold_x100000) {
     const updated = {
       ...referral,
       status: 'pending',
-      qualifyingPoints_x100,
-      thresholdPoints_x100: threshold_x100,
+      qualifyingPoints_x100000,
+      qualificationThreshold_x100000: threshold_x100000,
     };
     await db.setDoc('referrals', referredUid, updated);
     return updated;
@@ -794,7 +962,7 @@ export async function evaluateReferralQualification(db: FirestoreStore, referred
     const qualifiedDoc = {
       ...referral,
       status: 'qualified',
-      qualifyingPoints_x100,
+      qualifyingPoints_x100000,
       qualifiedAt: referral.qualifiedAt || nowIso,
     };
     await db.setDoc('referrals', referredUid, qualifiedDoc);
@@ -806,9 +974,9 @@ export async function evaluateReferralQualification(db: FirestoreStore, referred
   const rewardedDoc = {
     ...referral,
     status: 'rewarded',
-    qualifyingPoints_x100,
-    thresholdPoints_x100: threshold_x100,
-    rewardPoints_x100: bonus_x100,
+    qualifyingPoints_x100000,
+    qualificationThreshold_x100000: threshold_x100000,
+    rewardPoints_x100000: bonus_x100000,
     qualifiedAt: referral.qualifiedAt || nowIso,
     rewardedAt: nowIso,
   };
@@ -817,15 +985,15 @@ export async function evaluateReferralQualification(db: FirestoreStore, referred
     await applyAtomicWalletLedger(db, {
       userId: referrerUid,
       type: 'REFERRAL_REWARD',
-      pointsDelta_x100: bonus_x100,
+      pointsDelta_x100000: bonus_x100000,
       source: 'referral_program',
       referenceId: referredUid,
       idempotencyKey,
-      description: `Referral bonus unlocked (${referral.referredName || referredUid} reached ${formatX100(threshold_x100)} qualifying pts)`,
+      description: `Referral bonus unlocked (${referral.referredName || referredUid} reached ${formatX100000(threshold_x100000)} qualifying pts)`,
       metadata: {
         referredUid,
-        qualifyingPoints_x100,
-        thresholdPoints_x100: threshold_x100,
+        qualifyingPoints_x100000,
+        qualificationThreshold_x100000: threshold_x100000,
       },
       extraWrites: [
         {
@@ -865,23 +1033,23 @@ export async function processDailyCheckin(db: FirestoreStore, uid: string, dhaka
     throw new Error('ALREADY_CHECKED_IN');
   }
 
-  const dailyPts_x100 = settings.checkinDailyPoints_x100;
-  const weeklyBonus_x100 = settings.checkinWeeklyBonus_x100;
-  const monthlyBonus_x100 = settings.checkinMonthlyBonus_x100;
+  const dailyPts_x100000 = settings.checkinDailyPoints_x100000;
+  const weeklyBonus_x100000 = settings.checkinWeeklyBonus_x100000;
+  const monthlyBonus_x100000 = settings.checkinMonthlyBonus_x100000;
 
   const baseDate = dhakaDateOverride ? new Date(`${dhakaDateOverride}T12:00:00Z`) : new Date();
   const yesterday = getDhakaDate(new Date(baseDate.getTime() - 86400 * 1000));
   const yDoc = await db.getDoc('daily_checkins', `chk_${uid}_${yesterday}`);
   const streakCount = yDoc ? Number(yDoc.streakCount ?? 0) + 1 : 1;
 
-  let rewardPoints_x100 = dailyPts_x100;
+  let rewardPoints_x100000 = dailyPts_x100000;
   let bonusType: 'daily' | 'weekly' | 'monthly' = 'daily';
   if (streakCount % 30 === 0) {
     bonusType = 'monthly';
-    rewardPoints_x100 += monthlyBonus_x100;
+    rewardPoints_x100000 += monthlyBonus_x100000;
   } else if (streakCount % 7 === 0) {
     bonusType = 'weekly';
-    rewardPoints_x100 += weeklyBonus_x100;
+    rewardPoints_x100000 += weeklyBonus_x100000;
   }
 
   const nowIso = new Date().toISOString();
@@ -894,7 +1062,7 @@ export async function processDailyCheckin(db: FirestoreStore, uid: string, dhaka
       userId: uid,
       dhakaDate,
       streakCount,
-      rewardPoints_x100,
+      rewardPoints_x100000,
       bonusType,
       createdAt: nowIso,
     },
@@ -903,7 +1071,7 @@ export async function processDailyCheckin(db: FirestoreStore, uid: string, dhaka
   const ledger = await applyAtomicWalletLedger(db, {
     userId: uid,
     type: 'DAILY_CHECKIN',
-    pointsDelta_x100: rewardPoints_x100,
+    pointsDelta_x100000: rewardPoints_x100000,
     source: 'daily_checkin',
     referenceId: checkinId,
     idempotencyKey: `checkin_${uid}_${dhakaDate}`,
@@ -920,7 +1088,7 @@ export async function processDailyCheckin(db: FirestoreStore, uid: string, dhaka
   return {
     dhakaDate,
     streakCount,
-    rewardPoints_x100,
+    rewardPoints_x100000,
     bonusType,
     transactionId: ledger.transactionId,
   };
@@ -1055,7 +1223,7 @@ export async function submitSocialVideo(
     creditedViews: 0,
     remainderViews: 0,
     rewardedMilestones: 0,
-    pointsEarned_x100: 0,
+    pointsEarned_x100000: 0,
     createdAt: nowIso,
   };
 
@@ -1115,7 +1283,7 @@ export async function getSocialVideoFeed(
       creditedViews: Number(row.creditedViews ?? 0),
       remainderViews: Number(row.remainderViews ?? 0),
       rewardedMilestones: Number(row.rewardedMilestones ?? 0),
-      pointsEarned_x100: Number(row.pointsEarned_x100 ?? 0),
+      pointsEarned_x100000: readPointsUnits(row, 'pointsEarned_x100000', 'pointsEarned_x100'),
       providerReference: row.providerReference ? String(row.providerReference) : undefined,
       lastSyncedAt: row.lastSyncedAt ? String(row.lastSyncedAt) : undefined,
       createdAt: String(row.createdAt || ''),
@@ -1159,7 +1327,6 @@ export async function processSocialSync(
   if (!sub) throw new Error('SUBMISSION_NOT_FOUND');
   if (sub.userId !== requesterUid && !isAdmin) throw new Error('FORBIDDEN');
 
-  // Check if platform rewards are explicitly disabled or incentivized views prohibited
   const platformKey = String(sub.platform || '');
   const platformPolicies = Array.isArray((settings as Record<string, unknown>).socialPlatforms)
     ? ((settings as Record<string, unknown>).socialPlatforms as Array<{
@@ -1180,7 +1347,7 @@ export async function processSocialSync(
     return {
       ok: false,
       verificationSupported: false,
-      pointsAwarded_x100: 0,
+      pointsAwarded_x100000: 0,
       remainderViews: Number(sub.remainderViews ?? 0),
       message: 'Rewards disabled for this platform: verification unavailable or prohibited.',
     };
@@ -1199,7 +1366,7 @@ export async function processSocialSync(
     return {
       ok: false,
       verificationSupported: false,
-      pointsAwarded_x100: 0,
+      pointsAwarded_x100000: 0,
       remainderViews: Number(sub.remainderViews ?? 0),
       message: metrics.reason || 'Preview Available — Reward Verification Unavailable',
     };
@@ -1230,11 +1397,12 @@ export async function processSocialSync(
   const totalBlocks = Math.floor(verifiedViews / 500);
   const priorBlocks = Math.floor(creditedViews / 500);
   const newBlocks = Math.max(0, totalBlocks - priorBlocks);
-  const newlyEarned_x100 = newBlocks * settings.socialPointsPer500Views_x100;
+  const newlyEarned_x100000 = newBlocks * settings.socialPointsPer500Views_x100000;
   const newCreditedViews = totalBlocks * 500;
   const remainderViews = verifiedViews - newCreditedViews;
-  const providerReference = `${sub.platform}_api_${verifiedViews}_${Date.now()}`;
-  const snapshotId = `svs_${submissionId}_${newCreditedViews}_${Date.now()}`;
+  const uniqueSuffix = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const providerReference = `${sub.platform}_api_${verifiedViews}_${uniqueSuffix}`;
+  const snapshotId = `svs_${submissionId}_${newCreditedViews}_${uniqueSuffix}`;
 
   const snapshotWrite: AtomicWrite = {
     collection: 'social_view_snapshots',
@@ -1250,12 +1418,13 @@ export async function processSocialSync(
       newlyVerifiedViews: verifiedViews,
       rewardedMilestones: newBlocks,
       remainingViews: remainderViews,
-      pointsAwarded_x100: newlyEarned_x100,
+      pointsAwarded_x100000: newlyEarned_x100000,
       verifiedAt: nowIso,
       providerReference,
     },
   };
 
+  const prevEarned_x100000 = readPointsUnits(sub, 'pointsEarned_x100000', 'pointsEarned_x100');
   const updatedSubmission = {
     ...sub,
     verificationMode: 'verified_api',
@@ -1266,12 +1435,12 @@ export async function processSocialSync(
     creditedViews: newCreditedViews,
     remainderViews,
     rewardedMilestones: totalBlocks,
-    pointsEarned_x100: Number(sub.pointsEarned_x100 ?? 0) + newlyEarned_x100,
+    pointsEarned_x100000: prevEarned_x100000 + newlyEarned_x100000,
     providerReference,
     lastSyncedAt: nowIso,
   };
 
-  if (newlyEarned_x100 > 0) {
+  if (newlyEarned_x100000 > 0) {
     const rewardId = `srr_${submissionId}_${newCreditedViews}`;
     const rewardRecordWrite: AtomicWrite = {
       collection: 'social_reward_records',
@@ -1287,7 +1456,7 @@ export async function processSocialSync(
         newlyVerifiedViews: verifiedViews,
         rewardedMilestones: newBlocks,
         remainingViews: remainderViews,
-        pointsAwarded_x100: newlyEarned_x100,
+        pointsAwarded_x100000: newlyEarned_x100000,
         verifiedAt: nowIso,
         providerReference,
       },
@@ -1296,7 +1465,7 @@ export async function processSocialSync(
     const ledger = await applyAtomicWalletLedger(db, {
       userId: String(sub.userId),
       type: 'SOCIAL_VIDEO_REWARD',
-      pointsDelta_x100: newlyEarned_x100,
+      pointsDelta_x100000: newlyEarned_x100000,
       source: `social_${sub.platform}`,
       referenceId: submissionId,
       idempotencyKey: `social_${submissionId}_${newCreditedViews}`,
@@ -1328,10 +1497,10 @@ export async function processSocialSync(
       creditedViews: newCreditedViews,
       remainderViews,
       rewardedMilestones: newBlocks,
-      pointsAwarded_x100: newlyEarned_x100,
+      pointsAwarded_x100000: newlyEarned_x100000,
       transactionId: ledger.transactionId,
       providerReference,
-      message: `Synced ${verifiedViews} views (+${formatX100(newlyEarned_x100)} pts credited).`,
+      message: `Synced ${verifiedViews} views (+${formatX100000(newlyEarned_x100000)} pts credited).`,
     };
   }
 
@@ -1351,7 +1520,7 @@ export async function processSocialSync(
     creditedViews: newCreditedViews,
     remainderViews,
     rewardedMilestones: 0,
-    pointsAwarded_x100: 0,
+    pointsAwarded_x100000: 0,
     providerReference,
     message: `Synced ${verifiedViews} views (${remainderViews}/500 toward next 30-pt milestone).`,
   };

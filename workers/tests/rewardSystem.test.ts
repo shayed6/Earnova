@@ -6,7 +6,7 @@ import { AtomicWrite, FirestoreStore, WorkersEnv } from '../src/repositories/fir
 import { handleApiRequest } from '../src/router';
 import {
   applyAtomicWalletLedger,
-  CONFIRMED_DEFAULTS_X100,
+  CONFIRMED_DEFAULTS_X100000,
   evaluateReferralQualification,
   getRewardVideoStatus,
   processGuestQuizCheck,
@@ -115,7 +115,7 @@ const TEST_ENV: WorkersEnv = {
 
 async function seedQuizQuestions(db: InMemoryFirestoreStore, count: number) {
   await db.setDoc('app_settings', 'global', {
-    ...CONFIRMED_DEFAULTS_X100,
+    ...CONFIRMED_DEFAULTS_X100000,
     updatedAt: new Date().toISOString(),
   });
 
@@ -127,14 +127,14 @@ async function seedQuizQuestions(db: InMemoryFirestoreStore, count: number) {
       difficulty: 'easy',
       prompt: `Sample Question ${i}?`,
       options: ['A', 'B', 'C', 'D'],
-      points_x100: 5,
+      points_x100000: 5000,
       timeLimitSec: 30,
       active: true,
     });
     await db.setDoc('quiz_questions', id, {
       questionId: id,
       correctIndex: 1,
-      points_x100: 5,
+      points_x100000: 5000,
     });
   }
 }
@@ -154,32 +154,32 @@ async function seedUser(db: InMemoryFirestoreStore, uid: string, referralCode: s
   });
 }
 
-test('1. 1 correct quiz answer awards 0.05 points (5 in points_x100)', async () => {
+test('1. 1 correct quiz answer awards 0.05 points (5000 in points_x100000)', async () => {
   const db = new InMemoryFirestoreStore();
   await seedQuizQuestions(db, 1);
   await seedUser(db, 'u1', 'RWUSER1');
 
   const res = await processQuizSubmission(db, 'u1', 'q_1', 1, 2000);
   assert.equal(res.isCorrect, true);
-  assert.equal(res.pointsAwarded_x100, 5);
+  assert.equal(res.pointsAwarded_x100000, 5000);
 
   const wallet = await db.getDoc('wallets', 'u1');
-  assert.equal(wallet?.availablePoints_x100, 5);
+  assert.equal(wallet?.availablePoints_x100000, 5000);
 });
 
-test('2. 10 correct quiz answers award 0.50 points (50 in points_x100)', async () => {
+test('2. 10 correct quiz answers award 0.50 points (50000 in points_x100000)', async () => {
   const db = new InMemoryFirestoreStore();
   await seedQuizQuestions(db, 10);
   await seedUser(db, 'u2', 'RWUSER2');
 
   for (let i = 1; i <= 10; i++) {
     const res = await processQuizSubmission(db, 'u2', `q_${i}`, 1, 1500);
-    assert.equal(res.pointsAwarded_x100, 5);
+    assert.equal(res.pointsAwarded_x100000, 5000);
   }
 
   const wallet = await db.getDoc('wallets', 'u2');
-  assert.equal(wallet?.availablePoints_x100, 50);
-  assert.equal(wallet?.lifetimeEarnedPoints_x100, 50);
+  assert.equal(wallet?.availablePoints_x100000, 50000);
+  assert.equal(wallet?.lifetimeEarnedPoints_x100000, 50000);
 });
 
 test('3. Wrong quiz answer awards 0 points (no negative points)', async () => {
@@ -189,7 +189,7 @@ test('3. Wrong quiz answer awards 0 points (no negative points)', async () => {
 
   const res = await processQuizSubmission(db, 'u3', 'q_1', 0, 1500);
   assert.equal(res.isCorrect, false);
-  assert.equal(res.pointsAwarded_x100, 0);
+  assert.equal(res.pointsAwarded_x100000, 0);
 
   const wallet = await db.getDoc('wallets', 'u3');
   assert.equal(wallet, null);
@@ -204,13 +204,13 @@ test('4. Guest quiz check awards 0 points with zero wallet/ledger writes', async
   const res = await processGuestQuizCheck(db, 'q_1', 1);
   assert.equal(res.isCorrect, true);
   assert.equal(res.guestMode, true);
-  assert.equal(res.pointsAwarded_x100, 0);
+  assert.equal(res.pointsAwarded_x100000, 0);
   assert.equal((await db.listCollection('wallets')).length, 0);
   assert.equal((await db.listCollection('wallet_transactions')).length, 0);
   assert.equal((await db.listCollection('quiz_attempts')).length, 0);
 });
 
-test('5. 1 verified reward video awards 5 points (500 in points_x100)', async () => {
+test('5. 1 verified reward video awards 5 points (500000 in points_x100000)', async () => {
   const db = new InMemoryFirestoreStore();
   await seedUser(db, 'u5', 'RWUSER5');
 
@@ -231,13 +231,13 @@ test('5. 1 verified reward video awards 5 points (500 in points_x100)', async ()
     dhakaDateOverride: '2026-12-07',
   });
 
-  assert.equal(res.pointsAwarded_x100, 500);
+  assert.equal(res.pointsAwarded_x100000, 500000);
   assert.equal(res.videosCompletedToday, 1);
   const wallet = await db.getDoc('wallets', 'u5');
-  assert.equal(wallet?.availablePoints_x100, 500);
+  assert.equal(wallet?.availablePoints_x100000, 500000);
 });
 
-test('6 & 7. 5 verified reward videos award 25 pts (2500) max and 6th same Dhaka day is rejected', async () => {
+test('6 & 7. 5 verified reward videos award 25 pts (2500000) max and 6th same Dhaka day is rejected', async () => {
   const db = new InMemoryFirestoreStore();
   await seedUser(db, 'u6', 'RWUSER6');
   const dhakaDate = '2026-12-07';
@@ -258,17 +258,17 @@ test('6 & 7. 5 verified reward videos award 25 pts (2500) max and 6th same Dhaka
       signature: sig,
       dhakaDateOverride: dhakaDate,
     });
-    assert.equal(r.pointsAwarded_x100, 500);
+    assert.equal(r.pointsAwarded_x100000, 500000);
   }
 
   const wallet = await db.getDoc('wallets', 'u6');
-  assert.equal(wallet?.availablePoints_x100, 2500);
+  assert.equal(wallet?.availablePoints_x100000, 2500000);
   assert.equal(wallet?.rewardedVideosToday, 5);
 
   const status = await getRewardVideoStatus(db, TEST_ENV, 'u6', dhakaDate);
   assert.equal(status.videosCompletedToday, 5);
   assert.equal(status.remainingVideosToday, 0);
-  assert.equal(status.pointsEarnedToday_x100, 2500);
+  assert.equal(status.pointsEarnedToday_x100000, 2500000);
 
   // 6th video on the same Asia/Dhaka date must fail
   const sig6 = await signAdCallbackPayload(TEST_ENV.AD_PROVIDER_HMAC_SECRET!, {
@@ -291,9 +291,9 @@ test('6 & 7. 5 verified reward videos award 25 pts (2500) max and 6th same Dhaka
     /DAILY_AD_LIMIT_REACHED/
   );
 
-  // Confirm wallet remained capped at 2500
+  // Confirm wallet remained capped at 2500000
   const finalWallet = await db.getDoc('wallets', 'u6');
-  assert.equal(finalWallet?.availablePoints_x100, 2500);
+  assert.equal(finalWallet?.availablePoints_x100000, 2500000);
 });
 
 test('8. Referral below 5,000 qualifying pts stays pending; referral/admin bonuses do not qualify & redemptions do not reduce qualifying points', async () => {
@@ -304,11 +304,11 @@ test('8. Referral below 5,000 qualifying pts stays pending; referral/admin bonus
   const initialRef = await registerReferralLink(db, 'referred_8', 'RWREF8');
   assert.equal(initialRef?.status, 'pending');
 
-  // Referred user earns 4,999 qualifying points (499,900 x100)
+  // Referred user earns 4,999 qualifying points (499,900,000 x100000)
   await applyAtomicWalletLedger(db, {
     userId: 'referred_8',
     type: 'QUIZ_REWARD',
-    pointsDelta_x100: 499900,
+    pointsDelta_x100000: 499900000,
     source: 'quiz_challenge',
     referenceId: 'bulk_quiz',
     idempotencyKey: 'bulk_quiz_referred_8',
@@ -319,7 +319,7 @@ test('8. Referral below 5,000 qualifying pts stays pending; referral/admin bonus
   await applyAtomicWalletLedger(db, {
     userId: 'referred_8',
     type: 'REFERRAL_REWARD',
-    pointsDelta_x100: 100000,
+    pointsDelta_x100000: 100000000,
     source: 'referral_program',
     referenceId: 'other_ref',
     idempotencyKey: 'non_qual_ref_8',
@@ -328,19 +328,19 @@ test('8. Referral below 5,000 qualifying pts stays pending; referral/admin bonus
   await applyAtomicWalletLedger(db, {
     userId: 'referred_8',
     type: 'ADMIN_ADJUSTMENT',
-    pointsDelta_x100: 100000,
+    pointsDelta_x100000: 100000000,
     source: 'admin_console',
     referenceId: 'adm_8',
     idempotencyKey: 'non_qual_adm_8',
     description: 'Admin bonus',
   });
 
-  // Redeems 2,000 pts — should NOT reduce qualifyingEarnedPoints_x100
+  // Redeems 2,000 pts — should NOT reduce qualifyingEarnedPoints_x100000
   await applyAtomicWalletLedger(db, {
     userId: 'referred_8',
     type: 'REDEMPTION',
-    pointsDelta_x100: -200000,
-    pendingDelta_x100: 200000,
+    pointsDelta_x100000: -200000000,
+    pendingDelta_x100000: 200000000,
     source: 'mobile_recharge',
     referenceId: 'rch_8',
     idempotencyKey: 'redeem_8',
@@ -349,13 +349,13 @@ test('8. Referral below 5,000 qualifying pts stays pending; referral/admin bonus
 
   const evalRes = await evaluateReferralQualification(db, 'referred_8');
   assert.equal(evalRes?.status, 'pending');
-  assert.equal(evalRes?.qualifyingPoints_x100, 499900);
+  assert.equal(evalRes?.qualifyingPoints_x100000, 499900000);
 
   const referrerWallet = await db.getDoc('wallets', 'referrer_8');
   assert.equal(referrerWallet, null);
 });
 
-test('9 & 10. Referral reaching 5,000 qualifying pts awards exactly one 500-pt (50,000) bonus and duplicate evaluations do not duplicate credits', async () => {
+test('9 & 10. Referral reaching 5,000 qualifying pts awards exactly one 500-pt (50,000,000) bonus and duplicate evaluations do not duplicate credits', async () => {
   const db = new InMemoryFirestoreStore();
   await seedUser(db, 'referrer_9', 'RWREF9');
   await seedUser(db, 'referred_9', 'RWNEW9');
@@ -366,7 +366,7 @@ test('9 & 10. Referral reaching 5,000 qualifying pts awards exactly one 500-pt (
   await applyAtomicWalletLedger(db, {
     userId: 'referred_9',
     type: 'SOCIAL_VIDEO_REWARD',
-    pointsDelta_x100: 490000,
+    pointsDelta_x100000: 490000000,
     source: 'social_youtube',
     referenceId: 'sub_9',
     idempotencyKey: 'qual_part1_9',
@@ -375,8 +375,8 @@ test('9 & 10. Referral reaching 5,000 qualifying pts awards exactly one 500-pt (
   await applyAtomicWalletLedger(db, {
     userId: 'referred_9',
     type: 'REDEMPTION',
-    pointsDelta_x100: -100000,
-    pendingDelta_x100: 100000,
+    pointsDelta_x100000: -100000000,
+    pendingDelta_x100000: 100000000,
     source: 'mobile_recharge',
     referenceId: 'rch_9',
     idempotencyKey: 'redeem_part_9',
@@ -385,7 +385,7 @@ test('9 & 10. Referral reaching 5,000 qualifying pts awards exactly one 500-pt (
   await applyAtomicWalletLedger(db, {
     userId: 'referred_9',
     type: 'DAILY_CHECKIN',
-    pointsDelta_x100: 10000,
+    pointsDelta_x100000: 10000000,
     source: 'daily_checkin',
     referenceId: 'chk_9',
     idempotencyKey: 'qual_part2_9',
@@ -394,28 +394,28 @@ test('9 & 10. Referral reaching 5,000 qualifying pts awards exactly one 500-pt (
 
   const referralDoc = await db.getDoc('referrals', 'referred_9');
   assert.equal(referralDoc?.status, 'rewarded');
-  assert.equal(referralDoc?.rewardPoints_x100, 50000);
+  assert.equal(referralDoc?.rewardPoints_x100000, 50000000);
 
   // Duplicate evaluation calls
   await evaluateReferralQualification(db, 'referred_9');
   await evaluateReferralQualification(db, 'referred_9');
 
   const referrerWallet = await db.getDoc('wallets', 'referrer_9');
-  assert.equal(referrerWallet?.availablePoints_x100, 50000);
+  assert.equal(referrerWallet?.availablePoints_x100000, 50000000);
 
   const refTxns = await db.queryByUser('wallet_transactions', 'userId', 'referrer_9', 10);
   assert.equal(refTxns.length, 1);
   assert.equal(refTxns[0].type, 'REFERRAL_REWARD');
-  assert.equal(refTxns[0].points_x100, 50000);
+  assert.equal(refTxns[0].points_x100000, 50000000);
 });
 
 test('11, 12 & 13. Social Video Sharing: 500 views -> 30 pts; 1,250 views -> 60 pts + 250 remainder; 1,500 views -> +30 pts only + 0 remainder', async () => {
   const db = new InMemoryFirestoreStore();
   await seedUser(db, 'u11', 'RWSOC11');
 
-  // Test 11: 500 views on Video A -> 30 pts (3000)
+  // Test 11: 500 views on Video A -> 30 pts (3,000,000)
   const subA = await submitSocialVideo(db, 'u11', 'https://www.youtube.com/watch?v=dQw4w9WgXcQ');
-  assert.equal(subA.pointsEarned_x100, 0); // 0 pts on submission
+  assert.equal(subA.pointsEarned_x100000, 0); // 0 pts on submission
 
   const syncA = await processSocialSync(db, TEST_ENV, subA.submissionId, 'u11', false, async () => ({
     verificationSupported: true,
@@ -423,10 +423,10 @@ test('11, 12 & 13. Social Video Sharing: 500 views -> 30 pts; 1,250 views -> 60 
     title: 'Test A',
     creatorName: 'Creator A',
   }));
-  assert.equal(syncA.pointsAwarded_x100, 3000);
+  assert.equal(syncA.pointsAwarded_x100000, 3000000);
   assert.equal(syncA.remainderViews, 0);
 
-  // Test 12 & 13: Video B reaches 1,250 views -> 60 pts (6000) + 250 remainder; later reaches 1,500 views -> +30 pts (3000) + 0 remainder
+  // Test 12 & 13: Video B reaches 1,250 views -> 60 pts (6,000,000) + 250 remainder; later reaches 1,500 views -> +30 pts (3,000,000) + 0 remainder
   const subB = await submitSocialVideo(db, 'u11', 'https://www.youtube.com/watch?v=M7lc1UVf-VE');
   const syncB1 = await processSocialSync(db, TEST_ENV, subB.submissionId, 'u11', false, async () => ({
     verificationSupported: true,
@@ -434,7 +434,7 @@ test('11, 12 & 13. Social Video Sharing: 500 views -> 30 pts; 1,250 views -> 60 
     title: 'Test B',
     creatorName: 'Creator B',
   }));
-  assert.equal(syncB1.pointsAwarded_x100, 6000);
+  assert.equal(syncB1.pointsAwarded_x100000, 6000000);
   assert.equal(syncB1.remainderViews, 250);
   assert.equal(syncB1.rewardedMilestones, 2);
 
@@ -444,13 +444,13 @@ test('11, 12 & 13. Social Video Sharing: 500 views -> 30 pts; 1,250 views -> 60 
     title: 'Test B',
     creatorName: 'Creator B',
   }));
-  assert.equal(syncB2.pointsAwarded_x100, 3000);
+  assert.equal(syncB2.pointsAwarded_x100000, 3000000);
   assert.equal(syncB2.remainderViews, 0);
   assert.equal(syncB2.rewardedMilestones, 1);
 
   const wallet = await db.getDoc('wallets', 'u11');
-  // 30 + 60 + 30 = 120 pts (12,000 x100)
-  assert.equal(wallet?.availablePoints_x100, 12000);
+  // 30 + 60 + 30 = 120 pts (12,000,000 x100000)
+  assert.equal(wallet?.availablePoints_x100000, 12000000);
 
   const records = await db.queryByUser('social_reward_records', 'userId', 'u11', 20);
   assert.equal(records.length, 3);
@@ -502,11 +502,11 @@ test('14. Duplicate provider callbacks (SSV replay & repeated same-view social s
     verifiedViews: 500,
   }));
 
-  assert.equal(first.pointsAwarded_x100, 3000);
-  assert.equal(repeat.pointsAwarded_x100, 0);
+  assert.equal(first.pointsAwarded_x100000, 3000000);
+  assert.equal(repeat.pointsAwarded_x100000, 0);
 
   const wallet = await db.getDoc('wallets', 'u14');
-  assert.equal(wallet?.availablePoints_x100, 3500);
+  assert.equal(wallet?.availablePoints_x100000, 3500000);
 });
 
 test('15. Unsupported social platforms (TikTok, Facebook, Instagram) remain preview_only with 0 points', async () => {
@@ -528,11 +528,11 @@ test('15. Unsupported social platforms (TikTok, Facebook, Instagram) remain prev
   for (const url of urls) {
     const sub = await submitSocialVideo(db, 'u15', url);
     assert.equal(sub.verificationMode, 'preview_only');
-    assert.equal(sub.pointsEarned_x100, 0);
+    assert.equal(sub.pointsEarned_x100000, 0);
 
     const sync = await processSocialSync(db, TEST_ENV, sub.submissionId, 'u15', false, noopFetcher);
     assert.equal(sync.verificationSupported, false);
-    assert.equal(sync.pointsAwarded_x100, 0);
+    assert.equal(sync.pointsAwarded_x100000, 0);
   }
 
   const wallet = await db.getDoc('wallets', 'u15');
@@ -573,7 +573,7 @@ test('17. Client manipulation attempts (tampered SSV signature / client wallet w
       placementId: 'reward_main',
       timestamp: 1765000100,
       signature: '0000000000000000000000000000000000000000000000000000000000000000',
-      rewardPoints_x100: 99999900,
+      rewardPoints_x100000: 99999900000,
     }),
   });
   const res = await handleApiRequest(tamperedReq, TEST_ENV, db);
@@ -598,7 +598,7 @@ test('18. Every successful reward produces a wallet_transactions ledger entry re
   await seedQuizQuestions(db, 2);
   await seedUser(db, 'u18', 'RWLEDGER18');
 
-  // 2 correct quizzes (+10 in x100) + 1 reward video (+500) + 500 social views (+3000)
+  // 2 correct quizzes (+10,000 in x100000) + 1 reward video (+500,000) + 500 social views (+3,000,000)
   await processQuizSubmission(db, 'u18', 'q_1', 1, 1000);
   await processQuizSubmission(db, 'u18', 'q_2', 1, 1000);
 
@@ -627,11 +627,11 @@ test('18. Every successful reward produces a wallet_transactions ledger entry re
   const txns = await db.queryByUser('wallet_transactions', 'userId', 'u18', 20);
   assert.equal(txns.length, 4);
 
-  const ledgerSum = txns.reduce((sum, tx) => sum + Number(tx.points_x100 ?? 0), 0);
-  assert.equal(ledgerSum, 3510); // 0.05 + 0.05 + 5.00 + 30.00 = 35.10 pts
-  assert.equal(wallet?.availablePoints_x100, ledgerSum);
-  assert.equal(wallet?.lifetimeEarnedPoints_x100, ledgerSum);
-  assert.equal(wallet?.qualifyingEarnedPoints_x100, ledgerSum);
+  const ledgerSum = txns.reduce((sum, tx) => sum + Number(tx.points_x100000 ?? 0), 0);
+  assert.equal(ledgerSum, 3510000); // 0.05 + 0.05 + 5.00 + 30.00 = 35.10 pts
+  assert.equal(wallet?.availablePoints_x100000, ledgerSum);
+  assert.equal(wallet?.lifetimeEarnedPoints_x100000, ledgerSum);
+  assert.equal(wallet?.qualifyingEarnedPoints_x100000, ledgerSum);
 
   for (const tx of txns) {
     assert.ok(tx.transactionId);

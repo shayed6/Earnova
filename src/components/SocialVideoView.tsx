@@ -10,7 +10,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useRewards } from '../context/RewardsContext';
 import { SocialVideoSubmission } from '../types/rewards';
 import { detectAdBlockStatus } from '../utils/adBlockDetector';
-import { formatPointsX100 } from '../utils/points';
+import { formatPointsX100000 } from '../utils/points';
 import {
   deduplicateSocialFeed,
   getSocialCanonicalKey,
@@ -126,8 +126,8 @@ export const SocialVideoView: React.FC = () => {
     [socialVideos, user]
   );
   const totalVerifiedViews = mySubmissions.reduce((acc, v) => acc + v.verifiedViews, 0);
-  const totalSocialPoints_x100 = mySubmissions.reduce((acc, v) => acc + v.pointsEarned_x100, 0);
-  const rateLabel = formatPointsX100(settings.socialPointsPer500Views_x100);
+  const totalSocialPoints_x100000 = mySubmissions.reduce((acc, v) => acc + v.pointsEarned_x100000, 0);
+  const rateLabel = formatPointsX100000(settings.socialPointsPer500Views_x100000);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -200,7 +200,7 @@ export const SocialVideoView: React.FC = () => {
         <div className="glass-surface rounded-2xl p-5">
           <div className="text-xs text-[#0B1F45]/60 mb-1">{t.social.totalPointsEarned}</div>
           <div className="text-2xl font-bold text-[#16A36A] tabular-nums">
-            +{formatPointsX100(totalSocialPoints_x100)} {t.common.pts}
+            +{formatPointsX100000(totalSocialPoints_x100000)} {t.common.pts}
           </div>
         </div>
       </div>
@@ -265,7 +265,7 @@ export const SocialVideoView: React.FC = () => {
           <div className="flex items-start gap-2">
             <PlaySquare className="w-4 h-4 text-[#2878F0] shrink-0 mt-0.5" />
             <span>
-              Fixed Formula: 500 eligible verified views = {rateLabel} {t.common.pts} (e.g. 1,250 views = {formatPointsX100(settings.socialPointsPer500Views_x100 * 2)} {t.common.pts} + 250 remainder carried forward).
+              Fixed Formula: 500 eligible verified views = {rateLabel} {t.common.pts} (e.g. 1,250 views = {formatPointsX100000(settings.socialPointsPer500Views_x100000 * 2)} {t.common.pts} + 250 remainder carried forward).
             </span>
           </div>
         </div>
@@ -393,7 +393,7 @@ export const SocialVideoView: React.FC = () => {
                     <td className="py-3 px-4 font-mono tabular-nums">{s.remainingViews}</td>
                     <td className="py-3 px-4 font-mono text-[#0B1F45]/65">{s.providerReference}</td>
                     <td className="py-3 px-6 text-right font-mono font-bold text-[#16A36A] tabular-nums">
-                      +{formatPointsX100(s.pointsAwarded_x100)} {t.common.pts}
+                      +{formatPointsX100000(s.pointsAwarded_x100000)} {t.common.pts}
                     </td>
                   </tr>
                 ))}

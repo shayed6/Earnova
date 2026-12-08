@@ -3,6 +3,7 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
   CalendarCheck2,
+  Gamepad2,
   Gift,
   Globe,
   HelpCircle,
@@ -23,7 +24,7 @@ import {
 import { useLanguage } from '../context/LanguageContext';
 import { useRewards } from '../context/RewardsContext';
 import { SANDBOX_AVATAR_URL } from '../data/mockSandbox';
-import { formatPointsX100 } from '../utils/points';
+import { formatPointsX100000 } from '../utils/points';
 import { ConversionModal } from './ConversionModal';
 
 export const LayoutShell: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -56,6 +57,7 @@ export const LayoutShell: React.FC<{ children: React.ReactNode }> = ({ children 
       requiresAuth: false,
     },
     { to: '/quiz', label: t.nav.quiz, icon: HelpCircle, requiresAuth: false },
+    { to: '/games', label: t.nav.games, icon: Gamepad2, requiresAuth: false },
     { to: '/videos', label: t.nav.videos, icon: PlaySquare, requiresAuth: false },
     { to: '/rewards', label: t.nav.rewards, icon: Gift, requiresAuth: false },
     { to: '/leaderboard', label: t.nav.leaderboard, icon: Trophy, requiresAuth: false },
@@ -173,7 +175,7 @@ export const LayoutShell: React.FC<{ children: React.ReactNode }> = ({ children 
                   {user?.displayName || 'Member'}
                 </div>
                 <div className="text-[11px] text-[#0B1F45]/60 tabular-nums truncate">
-                  {formatPointsX100(wallet.availablePoints_x100)} {t.common.pts}
+                  {formatPointsX100000(wallet.availablePoints_x100000)} {t.common.pts}
                 </div>
               </div>
             </div>
@@ -251,7 +253,7 @@ export const LayoutShell: React.FC<{ children: React.ReactNode }> = ({ children 
                   className="hidden sm:inline-flex min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-[#174EA6]/15 text-xs font-mono font-bold text-[#174EA6] items-center gap-1.5 tabular-nums whitespace-nowrap"
                 >
                   <WalletIcon className="w-3.5 h-3.5" />
-                  {formatPointsX100(wallet.availablePoints_x100)} {t.common.pts}
+                  {formatPointsX100000(wallet.availablePoints_x100000)} {t.common.pts}
                 </NavLink>
 
                 <div className="relative">

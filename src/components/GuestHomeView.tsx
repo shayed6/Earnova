@@ -2,6 +2,7 @@ import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
+  Gamepad2,
   HelpCircle,
   Play,
   PlaySquare,
@@ -11,7 +12,7 @@ import {
 import { useLanguage } from '../context/LanguageContext';
 import { useRewards } from '../context/RewardsContext';
 import { HERO_CRYSTAL_URL } from '../data/mockSandbox';
-import { formatPointsX100 } from '../utils/points';
+import { formatPointsX100000 } from '../utils/points';
 
 export const GuestHomeView: React.FC = () => {
   const { language, t } = useLanguage();
@@ -49,6 +50,15 @@ export const GuestHomeView: React.FC = () => {
             >
               <Play className="w-4 h-4 fill-[#0B1F45]" />
               {t.guestHome.playAsGuest}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => navigate('/games')}
+              className="min-h-[46px] px-5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+            >
+              <Gamepad2 className="w-4 h-4" />
+              {t.nav.games}
             </button>
 
             <button
@@ -110,7 +120,7 @@ export const GuestHomeView: React.FC = () => {
                 </div>
               </div>
               <span className="font-mono font-bold text-[#174EA6] tabular-nums shrink-0">
-                {formatPointsX100(entry.points_x100)} {t.common.pts}
+                {formatPointsX100000(entry.points_x100000)} {t.common.pts}
               </span>
             </div>
           ))}

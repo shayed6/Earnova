@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { AtomicWrite, FirestoreStore, WorkersEnv } from '../src/repositories/firestoreRest';
 import { handleApiRequest } from '../src/router';
 import {
-  CONFIRMED_DEFAULTS_X100,
+  CONFIRMED_DEFAULTS_X100000,
   getRewardVideoStatus,
   preflightRewardVideoSession,
   processQuizSubmission,
@@ -116,10 +116,10 @@ function makeAdStatus(overrides: Partial<AdStatusSummary> = {}): AdStatusSummary
   return {
     completedToday: 0,
     remainingToday: 5,
-    pointsEarnedToday_x100: 0,
+    pointsEarnedToday_x100000: 0,
     dailyLimit: 5,
-    dailyMaxPoints_x100: 2500,
-    rewardPerAd_x100: 500,
+    dailyMaxPoints_x100000: 2500000,
+    rewardPerAd_x100000: 500000,
     dhakaDate: '2026-12-07',
     resetTimezone: 'Asia/Dhaka',
     providerConfigured: true,
@@ -132,7 +132,7 @@ function makeAdStatus(overrides: Partial<AdStatusSummary> = {}): AdStatusSummary
 async function seedUserAndSettings(db: InMemoryFirestoreStore, uid: string) {
   const now = new Date().toISOString();
   await db.setDoc('app_settings', 'global', {
-    ...CONFIRMED_DEFAULTS_X100,
+    ...CONFIRMED_DEFAULTS_X100000,
     updatedAt: now,
   });
   await db.setDoc('users', uid, {
@@ -300,13 +300,13 @@ test('4. Ad provider unavailable: backend status/preflight/SSV reject cleanly wi
   assert.equal(guestPreflight.status, 401);
 });
 
-test('5. Provider completion verified: preflight awards 0 pts and authentic HMAC SSV callback awards 5.00 pts (500 x100)', async () => {
+test('5. Provider completion verified: preflight awards 0 pts and authentic HMAC SSV callback awards 5.00 pts (500,000 x100000)', async () => {
   const db = new InMemoryFirestoreStore();
   await seedUserAndSettings(db, 'u_ver');
 
   const preflight = await preflightRewardVideoSession(db, CONFIGURED_ENV, 'u_ver', '2026-12-07');
   assert.equal(preflight.canLaunchAd, true);
-  assert.equal(preflight.pointsCreditedOnPreflight_x100, 0);
+  assert.equal(preflight.pointsCreditedOnPreflight_x100000, 0);
   assert.equal(preflight.requiresSsvCallback, true);
   assert.equal(await db.getDoc('wallets', 'u_ver'), null);
 
@@ -332,12 +332,12 @@ test('5. Provider completion verified: preflight awards 0 pts and authentic HMAC
 
   const res = await handleApiRequest(req, CONFIGURED_ENV, db);
   assert.equal(res.status, 200);
-  const body = (await res.json()) as { ok: boolean; pointsAwarded_x100: number };
+  const body = (await res.json()) as { ok: boolean; pointsAwarded_x100000: number };
   assert.equal(body.ok, true);
-  assert.equal(body.pointsAwarded_x100, 500);
+  assert.equal(body.pointsAwarded_x100000, 500000);
 
   const wallet = await db.getDoc('wallets', 'u_ver');
-  assert.equal(wallet?.availablePoints_x100, 500);
+  assert.equal(wallet?.availablePoints_x100000, 500000);
   const txns = await db.queryByUser('wallet_transactions', 'userId', 'u_ver', 10);
   assert.equal(txns.length, 1);
   assert.equal(txns[0].type, 'REWARD_VIDEO');
@@ -378,7 +378,7 @@ test('6. Duplicate provider callback: replay with same providerTransactionId ret
   assert.equal(errBody.error, 'DUPLICATE_AD_CALLBACK');
 
   const wallet = await db.getDoc('wallets', 'u_dup');
-  assert.equal(wallet?.availablePoints_x100, 500);
+  assert.equal(wallet?.availablePoints_x100000, 500000);
   const alerts = await db.listCollection('fraud_alerts', 10);
   assert.equal(alerts.length, 1);
   assert.equal(alerts[0].alertType, 'duplicate_ad_callback');
@@ -392,14 +392,14 @@ test('7. Daily reward limit reached: 5/5 Dhaka day blocks 6th preflight & SSV ca
     categoryId: 'cat_bd',
     prompt: 'Sample?',
     options: ['A', 'B'],
-    points_x100: 5,
+    points_x100000: 5000,
     timeLimitSec: 30,
     active: true,
   });
   await db.setDoc('quiz_questions', 'q_cap', {
     questionId: 'q_cap',
     correctIndex: 0,
-    points_x100: 5,
+    points_x100000: 5000,
   });
 
   const dhakaDate = '2026-12-07';
@@ -418,7 +418,7 @@ test('7. Daily reward limit reached: 5/5 Dhaka day blocks 6th preflight & SSV ca
       signature: sig,
       dhakaDateOverride: dhakaDate,
     });
-    assert.equal(res.pointsAwarded_x100, 500);
+    assert.equal(res.pointsAwarded_x100000, 500000);
   }
 
   // Preflight rejects 6th video on same Asia/Dhaka day
@@ -465,10 +465,10 @@ test('7. Daily reward limit reached: 5/5 Dhaka day blocks 6th preflight & SSV ca
   // Access rule: user's other Rewardly features (e.g. Quiz Challenge) remain fully usable
   const quizRes = await processQuizSubmission(db, 'u_cap', 'q_cap', 0, 1000);
   assert.equal(quizRes.isCorrect, true);
-  assert.equal(quizRes.pointsAwarded_x100, 5);
+  assert.equal(quizRes.pointsAwarded_x100000, 5000);
 
   const wallet = await db.getDoc('wallets', 'u_cap');
-  assert.equal(wallet?.availablePoints_x100, 2505);
+  assert.equal(wallet?.availablePoints_x100000, 2505000);
 
   // Next Asia/Dhaka day resets quota cleanly
   const nextDayPreflight = await preflightRewardVideoSession(db, CONFIGURED_ENV, 'u_cap', '2026-12-08');

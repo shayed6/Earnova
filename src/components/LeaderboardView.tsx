@@ -2,7 +2,7 @@ import React from 'react';
 import { Award, Trophy } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useRewards } from '../context/RewardsContext';
-import { formatPointsX100 } from '../utils/points';
+import { formatPointsX100000 } from '../utils/points';
 
 export const LeaderboardView: React.FC = () => {
   const { t } = useLanguage();
@@ -61,7 +61,7 @@ export const LeaderboardView: React.FC = () => {
               {entry.country} · {entry.quizzesWon} quiz wins
             </div>
             <div className="text-2xl font-bold font-mono tabular-nums mt-4">
-              {formatPointsX100(entry.points_x100)} {t.common.pts}
+              {formatPointsX100000(entry.points_x100000)} {t.common.pts}
             </div>
           </div>
         ))}
@@ -96,7 +96,7 @@ export const LeaderboardView: React.FC = () => {
                     {entry.quizzesWon}
                   </td>
                   <td className="py-3.5 px-6 text-right font-mono font-bold text-[#16A36A] tabular-nums">
-                    {formatPointsX100(entry.points_x100)} {t.common.pts}
+                    {formatPointsX100000(entry.points_x100000)} {t.common.pts}
                   </td>
                 </tr>
               ))}

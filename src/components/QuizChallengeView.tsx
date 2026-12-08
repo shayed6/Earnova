@@ -20,7 +20,7 @@ import {
   QuizDifficulty,
 } from '../types/rewards';
 import { getDhakaDateString } from '../data/mockSandbox';
-import { formatPointsX100 } from '../utils/points';
+import { formatPointsX100000 } from '../utils/points';
 
 const GUEST_SESSION_KEY = 'rewardly_guest_quiz_session';
 
@@ -227,7 +227,7 @@ export const QuizChallengeView: React.FC = () => {
   };
 
   const roundCorrectCount = roundRecords.filter((r) => r.isCorrect).length;
-  const quizPerCorrectLabel = formatPointsX100(settings.quizPointsPerCorrect_x100);
+  const quizPerCorrectLabel = formatPointsX100000(settings.quizPointsPerCorrect_x100000);
 
   return (
     <div className="space-y-6">
@@ -400,7 +400,7 @@ export const QuizChallengeView: React.FC = () => {
               {activeQuestion.difficulty.toUpperCase()} ·{' '}
               {permissions.isGuest
                 ? 'Guest Mode (0 pts)'
-                : `+${formatPointsX100(activeQuestion.points_x100)} ${t.common.pts}`}
+                : `+${formatPointsX100000(activeQuestion.points_x100000)} ${t.common.pts}`}
             </span>
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/15 font-mono text-sm font-bold tabular-nums">
               <Clock className="w-4 h-4" />
@@ -519,8 +519,8 @@ export const QuizChallengeView: React.FC = () => {
                   </h4>
                   <div className="text-xs font-semibold text-[#2878F0] tabular-nums">
                     {permissions.isGuest
-                      ? `Guest Practice (${formatPointsX100(q.points_x100)} ${t.common.pts} for registered users)`
-                      : `Correct Answer Reward: +${formatPointsX100(q.points_x100)} ${t.common.pts}`}
+                      ? `Guest Practice (${formatPointsX100000(q.points_x100000)} ${t.common.pts} for registered users)`
+                      : `Correct Answer Reward: +${formatPointsX100000(q.points_x100000)} ${t.common.pts}`}
                   </div>
                 </div>
 
@@ -531,7 +531,7 @@ export const QuizChallengeView: React.FC = () => {
                     }`}
                   >
                     {attempted.isCorrect
-                      ? `Completed (+${formatPointsX100(attempted.pointsAwarded_x100)} pts)`
+                      ? `Completed (+${formatPointsX100000(attempted.pointsAwarded_x100000)} pts)`
                       : 'Attempted (0 pts)'}
                   </span>
                 ) : (
@@ -613,7 +613,7 @@ export const QuizChallengeView: React.FC = () => {
                       <div className="text-[#0B1F45]/50">{new Date(a.createdAt).toLocaleString()}</div>
                     </div>
                     <span className={`font-mono font-bold tabular-nums shrink-0 ${a.isCorrect ? 'text-[#16A36A]' : 'text-[#E34B5B]'}`}>
-                      {a.isCorrect ? `+${formatPointsX100(a.pointsAwarded_x100)} pts` : '0 pts'}
+                      {a.isCorrect ? `+${formatPointsX100000(a.pointsAwarded_x100000)} pts` : '0 pts'}
                     </span>
                   </div>
                 ))}
@@ -643,7 +643,7 @@ export const QuizChallengeView: React.FC = () => {
                   </div>
                 </div>
                 <span className="font-mono font-bold text-[#174EA6] tabular-nums shrink-0">
-                  {formatPointsX100(entry.points_x100)} {t.common.pts}
+                  {formatPointsX100000(entry.points_x100000)} {t.common.pts}
                 </span>
               </div>
             ))}

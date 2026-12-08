@@ -7,6 +7,7 @@ export interface TranslationSchema {
     home: string;
     dashboard: string;
     quiz: string;
+    games: string;
     videos: string;
     watchAds: string;
     checkin: string;
@@ -125,6 +126,48 @@ export interface TranslationSchema {
     signUpToEarn: string;
     scoreLabel: string;
     correctAnswerLabel: string;
+  };
+  games: {
+    title: string;
+    subtitle: string;
+    dashboardTitle: string;
+    playedTodayLabel: string;
+    remainingTodayLabel: string;
+    earnedTodayLabel: string;
+    dailyLimitNote: string;
+    carriedSecondsLabel: string;
+    capReachedTitle: string;
+    capReachedDesc: string;
+    guestPlayNote: string;
+    guestCta: string;
+    playBtn: string;
+    backToLibraryBtn: string;
+    comingSoonBadge: string;
+    availableBadge: string;
+    activeStatus: string;
+    pausedStatus: string;
+    idlePausedNotice: string;
+    tabHiddenNotice: string;
+    rewardDisabledNotice: string;
+    gameOverTitle: string;
+    youWinTitle: string;
+    winTitle: string;
+    winDesc: string;
+    pausedOverlayTitle: string;
+    pausedOverlayDesc: string;
+    playAgainBtn: string;
+    keepPlayingBtn: string;
+    newGameBtn: string;
+    pauseBtn: string;
+    resumeBtn: string;
+    scoreLabel: string;
+    bestScoreLabel: string;
+    controlsHint: string;
+    adSlotBadge: string;
+    adSlotLabel: string;
+    adZeroPointsNote: string;
+    recentRewardsTitle: string;
+    earnRateBadge: string;
   };
   videosHub: {
     title: string;
@@ -265,6 +308,7 @@ export const translations: Record<Language, TranslationSchema> = {
       home: 'Home',
       dashboard: 'Dashboard',
       quiz: 'Quiz',
+      games: 'Games',
       videos: 'Watch Videos',
       watchAds: 'Watch & Earn',
       checkin: 'Daily Check-in',
@@ -389,6 +433,48 @@ export const translations: Record<Language, TranslationSchema> = {
       signUpToEarn: 'Create Account to Earn Points',
       scoreLabel: 'Session Score',
       correctAnswerLabel: 'Correct Answer',
+    },
+    games: {
+      title: 'Rewardly Games Arcade',
+      subtitle: 'Play brain-training games and earn 0.025 points per verified active minute (max 500 min / 12.50 pts per Asia/Dhaka day).',
+      dashboardTitle: 'Daily Games Activity (Asia/Dhaka)',
+      playedTodayLabel: 'Active Time Today',
+      remainingTodayLabel: 'Remaining Daily Cap',
+      earnedTodayLabel: 'Game Points Today',
+      dailyLimitNote: 'Earn 0.025 pts per complete 60s of verified active gameplay · Resets daily at 00:00 Asia/Dhaka.',
+      carriedSecondsLabel: 'Carried Active Seconds',
+      capReachedTitle: 'Daily Game Reward Limit Reached (500 min / 12.50 pts)',
+      capReachedDesc: 'You reached today’s verified reward cap. You can continue playing for fun at 0 extra points until tomorrow (Asia/Dhaka).',
+      guestPlayNote: 'Guest Mode: Play 2048 freely! Create your free account to earn 0.025 points per active minute.',
+      guestCta: 'Create your free account to earn rewards while playing!',
+      playBtn: 'Play Now',
+      backToLibraryBtn: 'Back to Games Library',
+      comingSoonBadge: 'Coming Soon',
+      availableBadge: 'Playable',
+      activeStatus: 'Active Gameplay Verified',
+      pausedStatus: 'Session Paused',
+      idlePausedNotice: 'Timer paused due to inactivity. Make a move to resume active minute tracking.',
+      tabHiddenNotice: 'Timer paused while tab or window is inactive.',
+      rewardDisabledNotice: 'Game point rewards are currently paused by Admin; you can still play freely.',
+      gameOverTitle: 'No Moves Left — Game Over',
+      youWinTitle: '2048 Tile Reached!',
+      winTitle: '2048 Tile Reached!',
+      winDesc: 'You combined matching tiles to reach 2048! Keep going for an even higher score.',
+      pausedOverlayTitle: 'Game Paused',
+      pausedOverlayDesc: 'Active gameplay reward timing is paused while you take a break.',
+      playAgainBtn: 'Play Again',
+      keepPlayingBtn: 'Keep Playing',
+      newGameBtn: 'New Game',
+      pauseBtn: 'Pause',
+      resumeBtn: 'Resume',
+      scoreLabel: 'Score',
+      bestScoreLabel: 'Best',
+      controlsHint: 'Use Arrow keys, WASD, or swipe across the board to slide & merge tiles.',
+      adSlotBadge: 'Ad',
+      adSlotLabel: 'Sponsored Placement',
+      adZeroPointsNote: 'Banner slot · 0 points',
+      recentRewardsTitle: 'Recent Verified Game Rewards',
+      earnRateBadge: '0.025 pts / active min',
     },
     videosHub: {
       title: 'Watch Videos',
@@ -536,6 +622,7 @@ export const translations: Record<Language, TranslationSchema> = {
       home: 'হোম',
       dashboard: 'ড্যাশবোর্ড',
       quiz: 'কুইজ',
+      games: 'গেমস',
       videos: 'ভিডিও দেখুন',
       watchAds: 'বিজ্ঞাপন দেখুন',
       checkin: 'দৈনিক চেক-ইন',
@@ -659,6 +746,48 @@ export const translations: Record<Language, TranslationSchema> = {
       signUpToEarn: 'পয়েন্ট আয় করতে অ্যাকাউন্ট খুলুন',
       scoreLabel: 'সেশন স্কোর',
       correctAnswerLabel: 'সঠিক উত্তর',
+    },
+    games: {
+      title: 'রিওয়ার্ডলি গেমস আর্কেড',
+      subtitle: 'গেম খেলুন এবং প্রতি যাচাইকৃত সক্রিয় মিনিটে ০.০২৫ পয়েন্ট অর্জন করুন (এশিয়া/ঢাকা অনুযায়ী দৈনিক সর্বোচ্চ ৫০০ মিনিট / ১২.৫০ পয়েন্ট)।',
+      dashboardTitle: 'দৈনিক গেমস অগ্রগতি (এশিয়া/ঢাকা)',
+      playedTodayLabel: 'আজকের সক্রিয় সময়',
+      remainingTodayLabel: 'দৈনিক বাকি সীমা',
+      earnedTodayLabel: 'আজকের গেম পয়েন্ট',
+      dailyLimitNote: 'প্রতি সম্পূর্ণ ৬০ সেকেন্ডের সক্রিয় গেমপ্লেতে ০.০২৫ পয়েন্ট · প্রতিদিন রাত ১২:০০ (এশিয়া/ঢাকা) রিসেট হয়।',
+      carriedSecondsLabel: 'সংরক্ষিত সক্রিয় সেকেন্ড',
+      capReachedTitle: 'দৈনিক গেম রিওয়ার্ড সীমা পূর্ণ হয়েছে (৫০০ মিনিট / ১২.৫০ পয়েন্ট)',
+      capReachedDesc: 'আজকের রিওয়ার্ড সীমা শেষ হয়েছে। অতিরিক্ত পয়েন্ট ছাড়াই খেলা চালিয়ে যেতে পারেন; আগামীকাল আবার আয় শুরু হবে।',
+      guestPlayNote: 'গেস্ট মোড: বিনামূল্যে ২০৪৮ খেলুন! প্রতি সক্রিয় মিনিটে ০.০২৫ পয়েন্ট আয় করতে ফ্রি অ্যাকাউন্ট তৈরি করুন।',
+      guestCta: 'খেলার সময় রিওয়ার্ড অর্জন করতে আপনার ফ্রি অ্যাকাউন্ট তৈরি করুন!',
+      playBtn: 'এখনই খেলুন',
+      backToLibraryBtn: 'গেমস তালিকায় ফিরুন',
+      comingSoonBadge: 'শীঘ্রই আসছে',
+      availableBadge: 'খেলার উপযোগী',
+      activeStatus: 'সক্রিয় গেমপ্লে যাচাই হচ্ছে',
+      pausedStatus: 'খেলা বিরতিতে আছে',
+      idlePausedNotice: 'কোনো নড়াচড়া না থাকায় টাইমার বিরতিতে আছে। চালিয়ে যেতে একটি চাল দিন।',
+      tabHiddenNotice: 'ট্যাব বা উইন্ডো নিষ্ক্রিয় থাকায় টাইমার বিরতিতে আছে।',
+      rewardDisabledNotice: 'অ্যাডমিন কর্তৃক গেম রিওয়ার্ড সাময়িকভাবে বন্ধ আছে; আপনি বিনোদনের জন্য খেলতে পারেন।',
+      gameOverTitle: 'আর কোনো চাল নেই — গেম ওভার',
+      youWinTitle: '২০৪৮ টাইল সম্পন্ন!',
+      winTitle: '২০৪৮ টাইল সম্পন্ন!',
+      winDesc: 'আপনি ২০৪৮ টাইল তৈরি করেছেন! আরও বেশি স্কোরের জন্য খেলা চালিয়ে যান।',
+      pausedOverlayTitle: 'খেলা বিরতিতে আছে',
+      pausedOverlayDesc: 'বিরতির সময় সক্রিয় গেমপ্লে টাইমার বন্ধ থাকে।',
+      playAgainBtn: 'আবার খেলুন',
+      keepPlayingBtn: 'খেলা চালিয়ে যান',
+      newGameBtn: 'নতুন গেম',
+      pauseBtn: 'বিরতি',
+      resumeBtn: 'চালিয়ে যান',
+      scoreLabel: 'স্কোর',
+      bestScoreLabel: 'সর্বোচ্চ',
+      controlsHint: 'টাইল সরাতে অ্যারো কী, WASD বা বোর্ডে সোয়াইপ ব্যবহার করুন।',
+      adSlotBadge: 'বিজ্ঞাপন',
+      adSlotLabel: 'স্পনসরড বিজ্ঞাপন',
+      adZeroPointsNote: 'ব্যানার স্লট · ০ পয়েন্ট',
+      recentRewardsTitle: 'সাম্প্রতিক যাচাইকৃত গেম রিওয়ার্ড',
+      earnRateBadge: '০.০২৫ পয়েন্ট / সক্রিয় মিনিট',
     },
     videosHub: {
       title: 'ভিডিও দেখুন',

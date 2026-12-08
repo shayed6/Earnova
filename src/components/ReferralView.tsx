@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Check, Copy, Link2, Share2, ShieldAlert, Users } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useRewards } from '../context/RewardsContext';
-import { formatPointsX100 } from '../utils/points';
+import { formatPointsX100000 } from '../utils/points';
 
 const STATUS_BADGE: Record<string, string> = {
   pending: 'bg-[#F5A623]/12 text-[#F5A623] border-[#F5A623]/30',
@@ -34,9 +34,9 @@ export const ReferralView: React.FC = () => {
   const qualifiedCount = referrals.filter(
     (r) => r.status === 'rewarded' || r.status === 'qualified'
   ).length;
-  const totalEarned_x100 = referrals
+  const totalEarned_x100000 = referrals
     .filter((r) => r.status === 'rewarded')
-    .reduce((sum, r) => sum + r.rewardPoints_x100, 0);
+    .reduce((sum, r) => sum + r.rewardPoints_x100000, 0);
 
   const handleCopy = async (text: string, type: 'code' | 'link') => {
     try {
@@ -74,8 +74,8 @@ export const ReferralView: React.FC = () => {
     if (res.ok) setBindCodeInput('');
   };
 
-  const bonusLabel = formatPointsX100(settings.referralRewardPoints_x100);
-  const thresholdLabel = formatPointsX100(settings.referralQualificationThreshold_x100);
+  const bonusLabel = formatPointsX100000(settings.referralRewardPoints_x100000);
+  const thresholdLabel = formatPointsX100000(settings.referralQualificationThreshold_x100000);
 
   return (
     <div className="space-y-6">
@@ -97,7 +97,7 @@ export const ReferralView: React.FC = () => {
         <div className="glass-surface rounded-2xl p-5">
           <div className="text-xs text-[#0B1F45]/60 mb-1">{t.referrals.totalEarned}</div>
           <div className="text-2xl font-bold text-[#16A36A] tabular-nums">
-            +{formatPointsX100(totalEarned_x100)} {t.common.pts}
+            +{formatPointsX100000(totalEarned_x100000)} {t.common.pts}
           </div>
         </div>
       </div>
@@ -170,7 +170,7 @@ export const ReferralView: React.FC = () => {
           <div className="flex justify-between text-xs text-[#0B1F45]/70 tabular-nums">
             <span>Your Qualifying Progress for Referrer Bonus</span>
             <span className="font-mono font-bold text-[#174EA6]">
-              {formatPointsX100(wallet.qualifyingEarnedPoints_x100)} / {thresholdLabel} {t.common.pts}
+              {formatPointsX100000(wallet.qualifyingEarnedPoints_x100000)} / {thresholdLabel} {t.common.pts}
             </span>
           </div>
           <div className="w-full h-2.5 rounded-full bg-[#EAF1FC] overflow-hidden">
@@ -180,8 +180,8 @@ export const ReferralView: React.FC = () => {
                 width: `${Math.min(
                   100,
                   Math.round(
-                    (wallet.qualifyingEarnedPoints_x100 /
-                      Math.max(1, settings.referralQualificationThreshold_x100)) *
+                    (wallet.qualifyingEarnedPoints_x100000 /
+                      Math.max(1, settings.referralQualificationThreshold_x100000)) *
                       100
                   )
                 )}%`,
@@ -224,7 +224,7 @@ export const ReferralView: React.FC = () => {
           <div className="font-bold text-[#0B1F45]">{t.referrals.rulesTitle}</div>
           <p>{settings.referralQualificationRule}</p>
           <p>
-            Qualifying earnings include Quiz Challenge, Reward Video Ads, Daily Check-in, and Social Video milestones. Referral bonuses and admin adjustments do not count toward the {thresholdLabel} {t.common.pts} threshold, and redemptions never reduce qualifying points. Self-referrals, duplicate accounts, and referral loops are blocked server-side.
+            Qualifying earnings include Quiz Challenge, Games Arcade, Reward Video Ads, Daily Check-in, and Social Video milestones. Referral bonuses and admin adjustments do not count toward the {thresholdLabel} {t.common.pts} threshold, and redemptions never reduce qualifying points. Self-referrals, duplicate accounts, and referral loops are blocked server-side.
           </p>
         </div>
       </div>
@@ -240,8 +240,8 @@ export const ReferralView: React.FC = () => {
         ) : (
           <div className="divide-y divide-[#174EA6]/8">
             {referrals.map((r) => {
-              const threshold = r.qualificationThreshold_x100 || settings.referralQualificationThreshold_x100;
-              const pct = Math.min(100, Math.round((r.qualifyingPoints_x100 / Math.max(1, threshold)) * 100));
+              const threshold = r.qualificationThreshold_x100000 || settings.referralQualificationThreshold_x100000;
+              const pct = Math.min(100, Math.round((r.qualifyingPoints_x100000 / Math.max(1, threshold)) * 100));
               return (
                 <div key={r.referralId} className="px-6 py-4 space-y-2.5 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-3">
@@ -261,8 +261,8 @@ export const ReferralView: React.FC = () => {
                       </span>
                       <div className="font-mono font-bold text-[#0B1F45] tabular-nums">
                         {r.status === 'rewarded'
-                          ? `+${formatPointsX100(r.rewardPoints_x100)} ${t.common.pts}`
-                          : `0 / ${formatPointsX100(r.rewardPoints_x100)} ${t.common.pts}`}
+                          ? `+${formatPointsX100000(r.rewardPoints_x100000)} ${t.common.pts}`
+                          : `0 / ${formatPointsX100000(r.rewardPoints_x100000)} ${t.common.pts}`}
                       </div>
                     </div>
                   </div>
@@ -270,7 +270,7 @@ export const ReferralView: React.FC = () => {
                     <div className="flex justify-between text-[11px] text-[#0B1F45]/60 tabular-nums">
                       <span>Friend Qualifying Progress</span>
                       <span className="font-mono font-semibold text-[#174EA6]">
-                        {formatPointsX100(r.qualifyingPoints_x100)} / {formatPointsX100(threshold)} {t.common.pts} ({pct}%)
+                        {formatPointsX100000(r.qualifyingPoints_x100000)} / {formatPointsX100000(threshold)} {t.common.pts} ({pct}%)
                       </span>
                     </div>
                     <div className="w-full h-2 rounded-full bg-[#EAF1FC] overflow-hidden">

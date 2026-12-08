@@ -7,22 +7,22 @@ import { handleApiRequest } from '../src/router';
 import {
   BDT_PER_100_POINTS,
   BDT_PER_POINT,
-  bdtToRequiredPointsX100 as workerBdtToRequiredPointsX100,
-  CONFIRMED_DEFAULTS_X100,
-  formatBdtFromPointsX100,
+  bdtToRequiredPointsX100000 as workerBdtToRequiredPointsX100000,
+  CONFIRMED_DEFAULTS_X100000,
+  formatBdtFromPointsX100000,
   getGlobalSettings,
-  pointsX100ToBdt as workerPointsX100ToBdt,
+  pointsX100000ToBdt as workerPointsX100000ToBdt,
   resolveEffectiveBdtPer100Pts as workerResolveEffectiveRate,
 } from '../src/services/rewardEngine';
 import {
   BDT_PER_100_POINTS as CLIENT_BDT_PER_100_POINTS,
   BDT_PER_POINT as CLIENT_BDT_PER_POINT,
-  bdtToRequiredPointsX100,
+  bdtToRequiredPointsX100000,
   formatBdtAmount,
-  formatPointsX100,
-  formatPointsX100AsBdt,
+  formatPointsX100000,
+  formatPointsX100000AsBdt,
   pointsToBdt,
-  pointsX100ToBdt,
+  pointsX100000ToBdt,
   resolveEffectiveBdtPer100Pts,
 } from '../../src/utils/points';
 
@@ -185,37 +185,43 @@ test('1. Conversion rate constants and exact BDT examples (frontend + backend)',
   assert.equal(CLIENT_BDT_PER_100_POINTS, 0.5);
   assert.equal(BDT_PER_POINT, 0.005);
   assert.equal(BDT_PER_100_POINTS, 0.5);
-  assert.equal(CONFIRMED_DEFAULTS_X100.conversionRateBdtPer100Pts, 0.5);
+  assert.equal(CONFIRMED_DEFAULTS_X100000.conversionRateBdtPer100Pts, 0.5);
 
-  const examples: Array<{ points: number; points_x100: number; expectedBdt: number; expectedFormatted: string }> = [
-    { points: 100, points_x100: 10000, expectedBdt: 0.5, expectedFormatted: '0.50' },
-    { points: 500, points_x100: 50000, expectedBdt: 2.5, expectedFormatted: '2.50' },
-    { points: 1000, points_x100: 100000, expectedBdt: 5.0, expectedFormatted: '5.00' },
-    { points: 10000, points_x100: 1000000, expectedBdt: 50.0, expectedFormatted: '50.00' },
+  const examples: Array<{
+    points: number;
+    points_x100000: number;
+    expectedBdt: number;
+    expectedFormatted: string;
+  }> = [
+    { points: 100, points_x100000: 10_000_000, expectedBdt: 0.5, expectedFormatted: '0.50' },
+    { points: 500, points_x100000: 50_000_000, expectedBdt: 2.5, expectedFormatted: '2.50' },
+    { points: 1000, points_x100000: 100_000_000, expectedBdt: 5.0, expectedFormatted: '5.00' },
+    { points: 10000, points_x100000: 1_000_000_000, expectedBdt: 50.0, expectedFormatted: '50.00' },
   ];
 
   for (const ex of examples) {
     assert.equal(pointsToBdt(ex.points), ex.expectedBdt);
-    assert.equal(pointsX100ToBdt(ex.points_x100), ex.expectedBdt);
-    assert.equal(workerPointsX100ToBdt(ex.points_x100), ex.expectedBdt);
-    assert.equal(formatBdtAmount(pointsX100ToBdt(ex.points_x100)), ex.expectedFormatted);
-    assert.equal(formatPointsX100AsBdt(ex.points_x100), ex.expectedFormatted);
-    assert.equal(formatPointsX100AsBdt(ex.points_x100, 0.5, true), `৳${ex.expectedFormatted}`);
-    assert.equal(formatBdtFromPointsX100(ex.points_x100), ex.expectedFormatted);
+    assert.equal(pointsX100000ToBdt(ex.points_x100000), ex.expectedBdt);
+    assert.equal(workerPointsX100000ToBdt(ex.points_x100000), ex.expectedBdt);
+    assert.equal(formatBdtAmount(pointsX100000ToBdt(ex.points_x100000)), ex.expectedFormatted);
+    assert.equal(formatPointsX100000AsBdt(ex.points_x100000), ex.expectedFormatted);
+    assert.equal(formatPointsX100000AsBdt(ex.points_x100000, 0.5, true), `৳${ex.expectedFormatted}`);
+    assert.equal(formatBdtFromPointsX100000(ex.points_x100000), ex.expectedFormatted);
   }
 
   // Recharge inverse conversions: BDT 50 = 10,000 pts, BDT 100 = 20,000 pts
-  assert.equal(bdtToRequiredPointsX100(50), 1000000);
-  assert.equal(workerBdtToRequiredPointsX100(50), 1000000);
-  assert.equal(bdtToRequiredPointsX100(100), 2000000);
-  assert.equal(workerBdtToRequiredPointsX100(100), 2000000);
+  assert.equal(bdtToRequiredPointsX100000(50), 1_000_000_000);
+  assert.equal(workerBdtToRequiredPointsX100000(50), 1_000_000_000);
+  assert.equal(bdtToRequiredPointsX100000(100), 2_000_000_000);
+  assert.equal(workerBdtToRequiredPointsX100000(100), 2_000_000_000);
 
-  // Fractional point example: 0.05 pts -> 5 points_x100 -> 0.00025 BDT -> 0.00 BDT rounded to poisha
-  assert.equal(formatPointsX100(5), '0.05');
-  assert.equal(formatPointsX100AsBdt(5), '0.00');
+  // Fractional point examples: 0.05 pts -> 5000 units, 0.025 pts -> 2500 units
+  assert.equal(formatPointsX100000(5000), '0.05');
+  assert.equal(formatPointsX100000(2500), '0.025');
+  assert.equal(formatPointsX100000AsBdt(5000), '0.00');
 });
 
-test('2. Legacy rate 25 normalizes to 0.50 unless explicitly updated with conversionRateV2 flag', async () => {
+test('2. Legacy rate 25 normalizes to 0.50 and legacy x100 settings migrate cleanly to x100000', async () => {
   assert.equal(resolveEffectiveBdtPer100Pts(25), 0.5);
   assert.equal(resolveEffectiveBdtPer100Pts(25, true), 25);
   assert.equal(workerResolveEffectiveRate(25, undefined), 0.5);
@@ -229,7 +235,7 @@ test('2. Legacy rate 25 normalizes to 0.50 unless explicitly updated with conver
 
   const resolved = await getGlobalSettings(db);
   assert.equal(resolved.conversionRateBdtPer100Pts, 0.5);
-  assert.equal(resolved.quizPointsPerCorrect_x100, 5);
+  assert.equal(resolved.quizPointsPerCorrect_x100000, 5000);
 });
 
 test('3. Static codebase audit: zero hardcoded admin email, zero /admin links, zero 100 pts = 25 BDT', () => {
@@ -305,12 +311,12 @@ test('4. Single-owner private admin security & API enforcement via Cloudflare Wo
     await db.setDoc('admin_users', 'usr_regular', { email: 'regular@example.com', role: 'admin' });
     await db.setDoc('wallets', 'usr_regular', {
       uid: 'usr_regular',
-      availablePoints_x100: 50000,
-      pendingPoints_x100: 0,
-      redeemedPoints_x100: 0,
-      lifetimeEarnedPoints_x100: 50000,
-      qualifyingEarnedPoints_x100: 50000,
-      todayEarnedPoints_x100: 0,
+      availablePoints_x100000: 50000000,
+      pendingPoints_x100000: 0,
+      redeemedPoints_x100000: 0,
+      lifetimeEarnedPoints_x100000: 50000000,
+      qualifyingEarnedPoints_x100000: 50000000,
+      todayEarnedPoints_x100000: 0,
     });
 
     const ownerAdminToken = await signToken({

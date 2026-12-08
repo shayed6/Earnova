@@ -57,28 +57,29 @@ service cloud.firestore {
     }
 
     function isValidWallet(data) {
-      return data.keys().hasAll(['uid', 'availablePoints_x100', 'pendingPoints_x100', 'redeemedPoints_x100', 'lifetimeEarnedPoints_x100', 'qualifyingEarnedPoints_x100', 'todayEarnedPoints_x100', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'availablePoints_x100', 'pendingPoints_x100', 'redeemedPoints_x100', 'lifetimeEarnedPoints_x100', 'qualifyingEarnedPoints_x100', 'todayEarnedPoints_x100', 'lastEarnedDate', 'rewardedVideosToday', 'rewardedVideoDate', 'updatedAt'])
+      return data.keys().hasAll(['uid', 'availablePoints_x100000', 'pendingPoints_x100000', 'redeemedPoints_x100000', 'lifetimeEarnedPoints_x100000', 'qualifyingEarnedPoints_x100000', 'todayEarnedPoints_x100000', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'availablePoints_x100000', 'pendingPoints_x100000', 'redeemedPoints_x100000', 'lifetimeEarnedPoints_x100000', 'qualifyingEarnedPoints_x100000', 'todayEarnedPoints_x100000', 'lastEarnedDate', 'rewardedVideosToday', 'rewardedVideoDate', 'precisionVersion', 'updatedAt'])
         && isValidId(data.uid)
-        && data.availablePoints_x100 is int && data.availablePoints_x100 >= 0
-        && data.pendingPoints_x100 is int && data.pendingPoints_x100 >= 0
-        && data.redeemedPoints_x100 is int && data.redeemedPoints_x100 >= 0
-        && data.lifetimeEarnedPoints_x100 is int && data.lifetimeEarnedPoints_x100 >= 0
-        && data.qualifyingEarnedPoints_x100 is int && data.qualifyingEarnedPoints_x100 >= 0
-        && data.todayEarnedPoints_x100 is int && data.todayEarnedPoints_x100 >= 0
+        && data.availablePoints_x100000 is int && data.availablePoints_x100000 >= 0
+        && data.pendingPoints_x100000 is int && data.pendingPoints_x100000 >= 0
+        && data.redeemedPoints_x100000 is int && data.redeemedPoints_x100000 >= 0
+        && data.lifetimeEarnedPoints_x100000 is int && data.lifetimeEarnedPoints_x100000 >= 0
+        && data.qualifyingEarnedPoints_x100000 is int && data.qualifyingEarnedPoints_x100000 >= 0
+        && data.todayEarnedPoints_x100000 is int && data.todayEarnedPoints_x100000 >= 0
         && (!('lastEarnedDate' in data) || (data.lastEarnedDate is string && data.lastEarnedDate.size() <= 16))
         && (!('rewardedVideosToday' in data) || (data.rewardedVideosToday is int && data.rewardedVideosToday >= 0 && data.rewardedVideosToday <= 50))
         && (!('rewardedVideoDate' in data) || (data.rewardedVideoDate is string && data.rewardedVideoDate.size() <= 16))
+        && (!('precisionVersion' in data) || (data.precisionVersion is int && data.precisionVersion >= 1))
         && data.updatedAt is timestamp;
     }
 
     function isValidWalletTransaction(data) {
-      return data.keys().hasAll(['transactionId', 'userId', 'type', 'points_x100', 'status', 'source', 'referenceId', 'idempotencyKey', 'description', 'createdAt', 'metadata'])
-        && data.keys().hasOnly(['transactionId', 'userId', 'type', 'points_x100', 'status', 'source', 'referenceId', 'idempotencyKey', 'description', 'descriptionBn', 'createdAt', 'metadata'])
+      return data.keys().hasAll(['transactionId', 'userId', 'type', 'points_x100000', 'status', 'source', 'referenceId', 'idempotencyKey', 'description', 'createdAt', 'metadata'])
+        && data.keys().hasOnly(['transactionId', 'userId', 'type', 'points_x100000', 'status', 'source', 'referenceId', 'idempotencyKey', 'description', 'descriptionBn', 'createdAt', 'metadata'])
         && isValidId(data.transactionId)
         && isValidId(data.userId)
-        && data.type in ['QUIZ_REWARD', 'REWARD_VIDEO', 'REFERRAL_REWARD', 'SOCIAL_VIDEO_REWARD', 'DAILY_CHECKIN', 'REDEMPTION', 'ADMIN_ADJUSTMENT']
-        && data.points_x100 is int
+        && data.type in ['QUIZ_REWARD', 'REWARD_VIDEO', 'REFERRAL_REWARD', 'SOCIAL_VIDEO_REWARD', 'DAILY_CHECKIN', 'GAME_REWARD', 'REDEMPTION', 'ADMIN_ADJUSTMENT']
+        && data.points_x100000 is int
         && data.status in ['completed', 'pending', 'reversed', 'failed']
         && data.source is string && data.source.size() >= 1 && data.source.size() <= 64
         && data.referenceId is string && data.referenceId.size() <= 128
@@ -102,8 +103,8 @@ service cloud.firestore {
     }
 
     function isValidQuizChallenge(data) {
-      return data.keys().hasAll(['id', 'categoryId', 'difficulty', 'prompt', 'options', 'points_x100', 'timeLimitSec', 'active'])
-        && data.keys().hasOnly(['id', 'categoryId', 'difficulty', 'prompt', 'promptBn', 'options', 'optionsBn', 'points_x100', 'timeLimitSec', 'active'])
+      return data.keys().hasAll(['id', 'categoryId', 'difficulty', 'prompt', 'options', 'points_x100000', 'timeLimitSec', 'active'])
+        && data.keys().hasOnly(['id', 'categoryId', 'difficulty', 'prompt', 'promptBn', 'options', 'optionsBn', 'points_x100000', 'timeLimitSec', 'active'])
         && isValidId(data.id)
         && isValidId(data.categoryId)
         && data.difficulty in ['easy', 'medium', 'hard']
@@ -111,17 +112,17 @@ service cloud.firestore {
         && (!('promptBn' in data) || (data.promptBn is string && data.promptBn.size() <= 320))
         && data.options is list && data.options.size() >= 2 && data.options.size() <= 6 && data.options[0] is string
         && (!('optionsBn' in data) || (data.optionsBn is list && data.optionsBn.size() >= 2 && data.optionsBn.size() <= 6 && data.optionsBn[0] is string))
-        && data.points_x100 is int && data.points_x100 >= 1 && data.points_x100 <= 50000
+        && data.points_x100000 is int && data.points_x100000 >= 100 && data.points_x100000 <= 50000000
         && data.timeLimitSec is int && data.timeLimitSec >= 5 && data.timeLimitSec <= 120
         && data.active is bool;
     }
 
     function isValidQuizSecret(data) {
-      return data.keys().hasAll(['questionId', 'correctIndex', 'points_x100'])
-        && data.keys().hasOnly(['questionId', 'correctIndex', 'points_x100'])
+      return data.keys().hasAll(['questionId', 'correctIndex', 'points_x100000'])
+        && data.keys().hasOnly(['questionId', 'correctIndex', 'points_x100000'])
         && isValidId(data.questionId)
         && data.correctIndex is int && data.correctIndex >= 0 && data.correctIndex <= 5
-        && data.points_x100 is int && data.points_x100 >= 1 && data.points_x100 <= 50000;
+        && data.points_x100000 is int && data.points_x100000 >= 100 && data.points_x100000 <= 50000000;
     }
 
     function isValidVideoCampaign(data) {
@@ -142,8 +143,8 @@ service cloud.firestore {
     }
 
     function isValidSocialSubmission(data) {
-      return data.keys().hasAll(['submissionId', 'userId', 'platform', 'originalUrl', 'videoId', 'verificationMode', 'status', 'verifiedViews', 'creditedViews', 'remainderViews', 'rewardedMilestones', 'pointsEarned_x100', 'createdAt'])
-        && data.keys().hasOnly(['submissionId', 'userId', 'platform', 'originalUrl', 'videoId', 'title', 'creatorName', 'verificationMode', 'status', 'verifiedViews', 'creditedViews', 'remainderViews', 'rewardedMilestones', 'pointsEarned_x100', 'providerReference', 'lastSyncedAt', 'createdAt'])
+      return data.keys().hasAll(['submissionId', 'userId', 'platform', 'originalUrl', 'videoId', 'verificationMode', 'status', 'verifiedViews', 'creditedViews', 'remainderViews', 'rewardedMilestones', 'pointsEarned_x100000', 'createdAt'])
+        && data.keys().hasOnly(['submissionId', 'userId', 'platform', 'originalUrl', 'videoId', 'title', 'creatorName', 'verificationMode', 'status', 'verifiedViews', 'creditedViews', 'remainderViews', 'rewardedMilestones', 'pointsEarned_x100000', 'providerReference', 'lastSyncedAt', 'createdAt'])
         && isValidId(data.submissionId)
         && isValidId(data.userId)
         && data.platform in ['youtube', 'facebook', 'tiktok', 'instagram']
@@ -157,35 +158,84 @@ service cloud.firestore {
         && data.creditedViews is int && data.creditedViews >= 0
         && data.remainderViews is int && data.remainderViews >= 0
         && data.rewardedMilestones is int && data.rewardedMilestones >= 0
-        && data.pointsEarned_x100 is int && data.pointsEarned_x100 >= 0
+        && data.pointsEarned_x100000 is int && data.pointsEarned_x100000 >= 0
         && (!('providerReference' in data) || (data.providerReference is string && data.providerReference.size() <= 128))
         && data.createdAt is timestamp;
     }
 
     function isValidGiftCard(data) {
-      return data.keys().hasAll(['id', 'category', 'title', 'valueLabel', 'pointsRequired_x100', 'stockCount', 'active'])
-        && data.keys().hasOnly(['id', 'category', 'title', 'titleBn', 'valueLabel', 'pointsRequired_x100', 'stockCount', 'imageKey', 'active', 'supplierMode', 'createdAt'])
+      return data.keys().hasAll(['id', 'category', 'title', 'valueLabel', 'pointsRequired_x100000', 'stockCount', 'active'])
+        && data.keys().hasOnly(['id', 'category', 'title', 'titleBn', 'valueLabel', 'pointsRequired_x100000', 'stockCount', 'imageKey', 'active', 'supplierMode', 'createdAt'])
         && isValidId(data.id)
         && data.category in ['Google Play', 'Amazon', 'Steam', 'Other']
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
         && (!('titleBn' in data) || (data.titleBn is string && data.titleBn.size() <= 100))
         && data.valueLabel is string && data.valueLabel.size() >= 1 && data.valueLabel.size() <= 32
-        && data.pointsRequired_x100 is int && data.pointsRequired_x100 >= 100
+        && data.pointsRequired_x100000 is int && data.pointsRequired_x100000 >= 100000
         && data.stockCount is int && data.stockCount >= 0
         && data.active is bool;
     }
 
     function isValidRechargeRequest(data) {
-      return data.keys().hasAll(['requestId', 'userId', 'operator', 'phoneNumber', 'amountBdt', 'pointsRequired_x100', 'status', 'createdAt'])
-        && data.keys().hasOnly(['requestId', 'userId', 'operator', 'phoneNumber', 'amountBdt', 'pointsRequired_x100', 'status', 'providerReference', 'adminNote', 'createdAt', 'processedAt'])
+      return data.keys().hasAll(['requestId', 'userId', 'operator', 'phoneNumber', 'amountBdt', 'pointsRequired_x100000', 'status', 'createdAt'])
+        && data.keys().hasOnly(['requestId', 'userId', 'operator', 'phoneNumber', 'amountBdt', 'pointsRequired_x100000', 'status', 'providerReference', 'adminNote', 'createdAt', 'processedAt'])
         && isValidId(data.requestId)
         && isValidId(data.userId)
         && data.operator in ['Grameenphone', 'Robi', 'Banglalink', 'Airtel', 'Teletalk']
         && data.phoneNumber is string && data.phoneNumber.size() >= 11 && data.phoneNumber.size() <= 14 && data.phoneNumber.matches('^(\\+?88)?01[3-9][0-9]{8}$')
         && data.amountBdt is int && data.amountBdt >= 10 && data.amountBdt <= 5000
-        && data.pointsRequired_x100 is int && data.pointsRequired_x100 >= 100
+        && data.pointsRequired_x100000 is int && data.pointsRequired_x100000 >= 100000
         && data.status in ['pending', 'processing', 'completed', 'rejected']
         && data.createdAt is timestamp;
+    }
+
+    function isValidGameCatalog(data) {
+      return data.keys().hasAll(['id', 'slug', 'title', 'category', 'status', 'active', 'sortOrder'])
+        && data.keys().hasOnly(['id', 'slug', 'title', 'titleBn', 'category', 'categoryBn', 'description', 'descriptionBn', 'thumbnailUrl', 'status', 'active', 'sortOrder', 'featured'])
+        && isValidId(data.id)
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 64
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 48
+        && data.status in ['playable', 'coming_soon']
+        && data.active is bool
+        && data.sortOrder is int;
+    }
+
+    function isValidGameSettings(data) {
+      return data.keys().hasAll(['rewardEnabled', 'rewardPerActiveMinute_x100000', 'dailyActiveLimitMinutes', 'dailyMaxPoints_x100000', 'advertisementEnabled'])
+        && data.keys().hasOnly(['rewardEnabled', 'rewardPerActiveMinute_x100000', 'dailyActiveLimitMinutes', 'dailyActiveLimitSeconds', 'dailyMaxPoints_x100000', 'advertisementEnabled', 'adProviderLabel', 'updatedAt'])
+        && data.rewardEnabled is bool
+        && data.rewardPerActiveMinute_x100000 is int && data.rewardPerActiveMinute_x100000 >= 0 && data.rewardPerActiveMinute_x100000 <= 1000000
+        && data.dailyActiveLimitMinutes is int && data.dailyActiveLimitMinutes >= 1 && data.dailyActiveLimitMinutes <= 1440
+        && data.dailyMaxPoints_x100000 is int && data.dailyMaxPoints_x100000 >= 0
+        && data.advertisementEnabled is bool;
+    }
+
+    function isValidGameRewardLedger(data) {
+      return data.keys().hasAll(['ledgerId', 'userId', 'gameId', 'sessionId', 'dhakaDate', 'minutesAwarded', 'pointsAwarded_x100000', 'transactionId', 'createdAt'])
+        && data.keys().hasOnly(['ledgerId', 'userId', 'gameId', 'sessionId', 'dhakaDate', 'minutesAwarded', 'pointsAwarded_x100000', 'transactionId', 'createdAt'])
+        && isValidId(data.ledgerId)
+        && isValidId(data.userId)
+        && isValidId(data.gameId)
+        && isValidId(data.sessionId)
+        && data.dhakaDate is string && data.dhakaDate.size() <= 16
+        && data.minutesAwarded is int && data.minutesAwarded >= 1
+        && data.pointsAwarded_x100000 is int && data.pointsAwarded_x100000 >= 0
+        && isValidId(data.transactionId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidGameUserProgress(data) {
+      return data.keys().hasAll(['uid', 'dhakaDate', 'activeSecondsToday', 'minutesAwardedToday', 'pointsAwardedToday_x100000', 'remainderSeconds', 'dailyCapReached', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'dhakaDate', 'activeSecondsToday', 'minutesAwardedToday', 'pointsAwardedToday_x100000', 'remainderSeconds', 'dailyLimitMinutes', 'dailyMaxPoints_x100000', 'rewardPerActiveMinute_x100000', 'dailyCapReached', 'activeSessionId', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.dhakaDate is string && data.dhakaDate.size() <= 16
+        && data.activeSecondsToday is int && data.activeSecondsToday >= 0
+        && data.minutesAwardedToday is int && data.minutesAwardedToday >= 0
+        && data.pointsAwardedToday_x100000 is int && data.pointsAwardedToday_x100000 >= 0
+        && data.remainderSeconds is int && data.remainderSeconds >= 0 && data.remainderSeconds < 60
+        && data.dailyCapReached is bool
+        && data.updatedAt is timestamp;
     }
 
     // --- Collection Rules ---
@@ -297,7 +347,7 @@ service cloud.firestore {
         && incoming().creditedViews == 0
         && incoming().remainderViews == 0
         && incoming().rewardedMilestones == 0
-        && incoming().pointsEarned_x100 == 0
+        && incoming().pointsEarned_x100000 == 0
         && incoming().status == 'preview_only'
         && incoming().verificationMode == 'preview_only'
         && incoming().createdAt == request.time;
@@ -352,7 +402,43 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 15. Public Video Campaigns, Reward Campaigns, App Settings, Leaderboards
+    // 15. Games Arcade Collections (Server-enforced active minute verification; zero direct client writes)
+    match /games/{gameId} {
+      allow get: if isValidId(gameId) && (existing().active == true || isAdmin());
+      allow list: if resource.data.active == true || isAdmin();
+      allow create, update: if isValidId(gameId) && isAdmin() && isValidGameCatalog(incoming());
+      allow delete: if isValidId(gameId) && isAdmin();
+    }
+
+    match /game_settings/{settingId} {
+      allow get: if isValidId(settingId) && (settingId == 'global' || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(settingId) && isAdmin() && isValidGameSettings(incoming());
+      allow delete: if false;
+    }
+
+    match /game_sessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create, update: if isValidId(sessionId) && isAdmin();
+      allow delete: if false;
+    }
+
+    match /game_reward_ledger/{ledgerId} {
+      allow get: if isValidId(ledgerId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(ledgerId) && isAdmin() && isValidGameRewardLedger(incoming());
+      allow update, delete: if false;
+    }
+
+    match /game_user_progress/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(uid) && isAdmin() && isValidGameUserProgress(incoming());
+      allow delete: if false;
+    }
+
+    // 16. Public Video Campaigns, Reward Campaigns, App Settings, Leaderboards
     match /video_campaigns/{campaignId} {
       allow get: if isValidId(campaignId) && (existing().active == true || isAdmin());
       allow list: if resource.data.active == true || isAdmin();
@@ -381,7 +467,7 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 16. Multi-Admin Role Assignment Disabled (Single-Owner Admin Only)
+    // 17. Multi-Admin Role Assignment Disabled (Single-Owner Admin Only)
     match /admin_users/{uid} {
       allow read, write: if false;
     }

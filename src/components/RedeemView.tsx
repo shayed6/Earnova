@@ -4,6 +4,7 @@ import {
   AlertCircle,
   ArrowRight,
   CalendarCheck2,
+  Gamepad2,
   Gift,
   HelpCircle,
   PlaySquare,
@@ -17,9 +18,9 @@ import { useRewards } from '../context/RewardsContext';
 import { GIFT_CARD_IMAGES } from '../data/mockSandbox';
 import { TelecomOperator } from '../types/rewards';
 import {
-  bdtToRequiredPointsX100,
+  bdtToRequiredPointsX100000,
   formatBdtAmount,
-  formatPointsX100,
+  formatPointsX100000,
   resolveEffectiveBdtPer100Pts,
 } from '../utils/points';
 
@@ -36,6 +37,7 @@ export const RedeemView: React.FC = () => {
     giftCards,
     giftRedemptions,
     adStatus,
+    gameSettings,
     requestMobileRecharge,
     requestGiftCardRedemption,
     requireAuthOrPrompt,
@@ -50,24 +52,33 @@ export const RedeemView: React.FC = () => {
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   const effectiveRate = resolveEffectiveBdtPer100Pts(settings.conversionRateBdtPer100Pts);
-  const requiredPts_x100 = bdtToRequiredPointsX100(amountBdt, effectiveRate);
+  const requiredPts_x100000 = bdtToRequiredPointsX100000(amountBdt, effectiveRate);
 
   const earnCards = [
     {
       id: 'quiz',
       to: '/quiz',
       title: 'Quiz Challenge',
-      rate: `${formatPointsX100(settings.quizPointsPerCorrect_x100)} ${t.common.pts} / correct`,
+      rate: `${formatPointsX100000(settings.quizPointsPerCorrect_x100000)} ${t.common.pts} / correct`,
       detail: '0 pts for wrong answers · No negative points · Duplicate attempts blocked',
       active: settings.campaignToggles.quiz,
       icon: HelpCircle,
     },
     {
+      id: 'games',
+      to: '/games',
+      title: t.nav.games,
+      rate: `${formatPointsX100000(gameSettings.rewardPerActiveMinute_x100000)} ${t.common.pts} / active min`,
+      detail: `Play 2048 · Max ${gameSettings.dailyActiveLimitMinutes} min (${formatPointsX100000(gameSettings.dailyMaxPoints_x100000)} pts) / Asia/Dhaka day`,
+      active: settings.campaignToggles.games && gameSettings.rewardEnabled,
+      icon: Gamepad2,
+    },
+    {
       id: 'ads',
       to: '/watch-ads',
       title: 'Reward Video Ads',
-      rate: `${formatPointsX100(settings.adPointsPerCompletion_x100)} ${t.common.pts} / verified video`,
-      detail: `SSV ad network only · Max ${settings.dailyAdLimit} videos (${formatPointsX100(settings.adDailyMaxPoints_x100)} pts) / Asia/Dhaka day (${adStatus.completedToday}/${adStatus.dailyLimit} today)`,
+      rate: `${formatPointsX100000(settings.adPointsPerCompletion_x100000)} ${t.common.pts} / verified video`,
+      detail: `SSV ad network only · Max ${settings.dailyAdLimit} videos (${formatPointsX100000(settings.adDailyMaxPoints_x100000)} pts) / Asia/Dhaka day (${adStatus.completedToday}/${adStatus.dailyLimit} today)`,
       active: settings.campaignToggles.ads,
       icon: Tv,
     },
@@ -75,8 +86,8 @@ export const RedeemView: React.FC = () => {
       id: 'referral',
       to: '/referrals',
       title: 'Referral Rewards',
-      rate: `${formatPointsX100(settings.referralRewardPoints_x100)} ${t.common.pts} one-time bonus`,
-      detail: `Unlocks once referred friend earns ${formatPointsX100(settings.referralQualificationThreshold_x100)} qualifying points`,
+      rate: `${formatPointsX100000(settings.referralRewardPoints_x100000)} ${t.common.pts} one-time bonus`,
+      detail: `Unlocks once referred friend earns ${formatPointsX100000(settings.referralQualificationThreshold_x100000)} qualifying points`,
       active: settings.campaignToggles.referral,
       icon: Users,
     },
@@ -84,7 +95,7 @@ export const RedeemView: React.FC = () => {
       id: 'social',
       to: '/social-video',
       title: 'Social Video Sharing',
-      rate: `${formatPointsX100(settings.socialPointsPer500Views_x100)} ${t.common.pts} / 500 views`,
+      rate: `${formatPointsX100000(settings.socialPointsPer500Views_x100000)} ${t.common.pts} / 500 views`,
       detail: 'Public video URLs (YouTube verified API, 0 pts on submit, cumulative remainder)',
       active: settings.campaignToggles.social,
       icon: PlaySquare,
@@ -93,8 +104,8 @@ export const RedeemView: React.FC = () => {
       id: 'checkin',
       to: '/checkin',
       title: 'Daily Check-in',
-      rate: `+${formatPointsX100(settings.checkinDailyPoints_x100)} ${t.common.pts} / day`,
-      detail: `+${formatPointsX100(settings.checkinWeeklyBonus_x100)} 7-day bonus · +${formatPointsX100(settings.checkinMonthlyBonus_x100)} 30-day bonus (Asia/Dhaka)`,
+      rate: `+${formatPointsX100000(settings.checkinDailyPoints_x100000)} ${t.common.pts} / day`,
+      detail: `+${formatPointsX100000(settings.checkinWeeklyBonus_x100000)} 7-day bonus · +${formatPointsX100000(settings.checkinMonthlyBonus_x100000)} 30-day bonus (Asia/Dhaka)`,
       active: settings.campaignToggles.checkin,
       icon: CalendarCheck2,
     },
@@ -125,7 +136,7 @@ export const RedeemView: React.FC = () => {
         </div>
         {permissions.isRegistered ? (
           <div className="glass-surface rounded-xl px-4 py-2.5 text-xs font-bold text-[#174EA6] tabular-nums">
-            {t.dashboard.availablePoints}: {formatPointsX100(wallet.availablePoints_x100)} {t.common.pts}
+            {t.dashboard.availablePoints}: {formatPointsX100000(wallet.availablePoints_x100000)} {t.common.pts}
           </div>
         ) : (
           <button
@@ -138,13 +149,13 @@ export const RedeemView: React.FC = () => {
         )}
       </div>
 
-      {/* 5 Confirmed Earn Rate Cards */}
+      {/* Confirmed Earn Rate Cards */}
       <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="text-base font-bold text-[#0B1F45]">Confirmed Reward Programs</h3>
             <p className="text-xs text-[#0B1F45]/60">
-              All rates are enforced server-side in integer hundredths on Cloudflare Workers.
+              All rates are enforced server-side in integer micro-units on Cloudflare Workers.
             </p>
           </div>
           <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#174EA6]">
@@ -153,7 +164,7 @@ export const RedeemView: React.FC = () => {
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {earnCards.map((card) => {
             const Icon = card.icon;
             return (
@@ -303,7 +314,7 @@ export const RedeemView: React.FC = () => {
                 </div>
               </div>
               <span className="text-lg font-mono font-bold text-[#174EA6] tabular-nums whitespace-nowrap">
-                {formatPointsX100(requiredPts_x100)} {t.common.pts}
+                {formatPointsX100000(requiredPts_x100000)} {t.common.pts}
               </span>
             </div>
 
@@ -316,7 +327,7 @@ export const RedeemView: React.FC = () => {
               type="submit"
               disabled={
                 permissions.isRegistered &&
-                (busyAction === 'recharge' || wallet.availablePoints_x100 < requiredPts_x100)
+                (busyAction === 'recharge' || wallet.availablePoints_x100000 < requiredPts_x100000)
               }
               className="w-full h-12 rounded-xl glossy-primary-btn text-white text-sm font-semibold disabled:opacity-50"
             >
@@ -372,7 +383,7 @@ export const RedeemView: React.FC = () => {
                         {r.status}
                       </div>
                       <div className="font-mono text-[#0B1F45]/70 tabular-nums">
-                        {formatPointsX100(r.pointsRequired_x100)} {t.common.pts}
+                        {formatPointsX100000(r.pointsRequired_x100000)} {t.common.pts}
                       </div>
                     </div>
                   </div>
@@ -387,7 +398,7 @@ export const RedeemView: React.FC = () => {
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
             {giftCards.filter((g) => g.active).map((card) => {
               const outOfStock = card.stockCount <= 0;
-              const cannotAfford = wallet.availablePoints_x100 < card.pointsRequired_x100;
+              const cannotAfford = wallet.availablePoints_x100000 < card.pointsRequired_x100000;
               return (
                 <div key={card.id} className="glass-surface rounded-3xl overflow-hidden flex flex-col">
                   <div className="aspect-[4/3] bg-[#EAF1FC] overflow-hidden">
@@ -415,7 +426,7 @@ export const RedeemView: React.FC = () => {
                       <div className="flex items-center justify-between text-xs">
                         <span className="text-[#0B1F45]/60">{t.redeem.requiredPoints}</span>
                         <span className="font-mono font-bold text-[#0B1F45] tabular-nums">
-                          {formatPointsX100(card.pointsRequired_x100)} {t.common.pts}
+                          {formatPointsX100000(card.pointsRequired_x100000)} {t.common.pts}
                         </span>
                       </div>
                       <button
@@ -478,7 +489,7 @@ export const RedeemView: React.FC = () => {
                         {g.status}
                       </span>
                       <div className="font-mono tabular-nums text-[#0B1F45]/75">
-                        {formatPointsX100(g.pointsRequired_x100)} {t.common.pts}
+                        {formatPointsX100000(g.pointsRequired_x100000)} {t.common.pts}
                       </div>
                     </div>
                   </div>

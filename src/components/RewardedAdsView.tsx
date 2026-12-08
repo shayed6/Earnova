@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { AlertCircle, Clock, Info, RotateCw, ShieldCheck, Tv } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useRewards } from '../context/RewardsContext';
-import { formatPointsX100 } from '../utils/points';
+import { formatPointsX100000 } from '../utils/points';
 import {
   AdBlockCheckResult,
   detectAdBlockStatus,
@@ -124,7 +124,7 @@ export const RewardedAdsView: React.FC = () => {
         <div className="glass-surface rounded-2xl p-5">
           <div className="text-xs text-[#0B1F45]/60 mb-1">{t.ads.rewardPerAd}</div>
           <div className="text-2xl font-bold text-[#0B1F45] tabular-nums">
-            {formatPointsX100(adStatus.rewardPerAd_x100)} {t.common.pts}
+            {formatPointsX100000(adStatus.rewardPerAd_x100000)} {t.common.pts}
           </div>
         </div>
         <div className="glass-surface rounded-2xl p-5">
@@ -139,7 +139,7 @@ export const RewardedAdsView: React.FC = () => {
         <div className="glass-surface rounded-2xl p-5">
           <div className="text-xs text-[#0B1F45]/60 mb-1">Daily Points Earned</div>
           <div className="text-2xl font-bold text-[#16A36A] tabular-nums">
-            {formatPointsX100(adStatus.pointsEarnedToday_x100)} / {formatPointsX100(adStatus.dailyMaxPoints_x100)} {t.common.pts}
+            {formatPointsX100000(adStatus.pointsEarnedToday_x100000)} / {formatPointsX100000(adStatus.dailyMaxPoints_x100000)} {t.common.pts}
           </div>
         </div>
         <div className="glass-surface rounded-2xl p-5">
@@ -179,7 +179,7 @@ export const RewardedAdsView: React.FC = () => {
               <ShieldCheck className="w-4 h-4 shrink-0" />
               <span>
                 Active Adapter: {adStatus.providerName} · Max {adStatus.dailyLimit} videos /{' '}
-                {formatPointsX100(adStatus.dailyMaxPoints_x100)} {t.common.pts} per Asia/Dhaka day
+                {formatPointsX100000(adStatus.dailyMaxPoints_x100000)} {t.common.pts} per Asia/Dhaka day
               </span>
             </div>
           </div>
@@ -230,7 +230,7 @@ export const RewardedAdsView: React.FC = () => {
                   </div>
                 </div>
                 <span className="font-mono font-bold text-[#16A36A] tabular-nums shrink-0">
-                  +{formatPointsX100(rec.rewardPoints_x100)} {t.common.pts}
+                  +{formatPointsX100000(rec.rewardPoints_x100000)} {t.common.pts}
                 </span>
               </div>
             ))}
@@ -246,7 +246,7 @@ export const RewardedAdsView: React.FC = () => {
                   </div>
                 </div>
                 <span className="font-mono font-bold text-[#16A36A] tabular-nums">
-                  {formatPointsX100(tx.points_x100, { signed: true })} {t.common.pts}
+                  {formatPointsX100000(tx.points_x100000, { signed: true })} {t.common.pts}
                 </span>
               </div>
             ))}

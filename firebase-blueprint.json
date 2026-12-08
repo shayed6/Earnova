@@ -24,32 +24,33 @@
     },
     "Wallet": {
       "title": "Wallet",
-      "description": "Server-controlled user point wallet balances stored in integer hundredths (points_x100).",
+      "description": "Server-controlled user point wallet balances stored in fixed-point integer precision (points_x100000).",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "availablePoints_x100": { "type": "integer" },
-        "pendingPoints_x100": { "type": "integer" },
-        "redeemedPoints_x100": { "type": "integer" },
-        "lifetimeEarnedPoints_x100": { "type": "integer" },
-        "qualifyingEarnedPoints_x100": { "type": "integer" },
-        "todayEarnedPoints_x100": { "type": "integer" },
+        "availablePoints_x100000": { "type": "integer" },
+        "pendingPoints_x100000": { "type": "integer" },
+        "redeemedPoints_x100000": { "type": "integer" },
+        "lifetimeEarnedPoints_x100000": { "type": "integer" },
+        "qualifyingEarnedPoints_x100000": { "type": "integer" },
+        "todayEarnedPoints_x100000": { "type": "integer" },
         "lastEarnedDate": { "type": "string", "maxLength": 16 },
         "rewardedVideosToday": { "type": "integer" },
         "rewardedVideoDate": { "type": "string", "maxLength": 16 },
+        "precisionVersion": { "type": "integer" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["uid", "availablePoints_x100", "pendingPoints_x100", "redeemedPoints_x100", "lifetimeEarnedPoints_x100", "qualifyingEarnedPoints_x100", "todayEarnedPoints_x100", "updatedAt"]
+      "required": ["uid", "availablePoints_x100000", "pendingPoints_x100000", "redeemedPoints_x100000", "lifetimeEarnedPoints_x100000", "qualifyingEarnedPoints_x100000", "todayEarnedPoints_x100000", "updatedAt"]
     },
     "WalletTransaction": {
       "title": "WalletTransaction",
-      "description": "Immutable ledger entry for every point credit or debit stored in integer hundredths (points_x100).",
+      "description": "Immutable ledger entry for every point credit or debit stored in fixed-point integer precision (points_x100000).",
       "type": "object",
       "properties": {
         "transactionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "type": { "type": "string", "enum": ["QUIZ_REWARD", "REWARD_VIDEO", "REFERRAL_REWARD", "SOCIAL_VIDEO_REWARD", "DAILY_CHECKIN", "REDEMPTION", "ADMIN_ADJUSTMENT"] },
-        "points_x100": { "type": "integer" },
+        "type": { "type": "string", "enum": ["QUIZ_REWARD", "REWARD_VIDEO", "REFERRAL_REWARD", "SOCIAL_VIDEO_REWARD", "DAILY_CHECKIN", "GAME_REWARD", "REDEMPTION", "ADMIN_ADJUSTMENT"] },
+        "points_x100000": { "type": "integer" },
         "status": { "type": "string", "enum": ["completed", "pending", "reversed", "failed"] },
         "source": { "type": "string", "maxLength": 64 },
         "referenceId": { "type": "string", "maxLength": 128 },
@@ -58,7 +59,7 @@
         "createdAt": { "type": "string", "format": "date-time" },
         "metadata": { "type": "object" }
       },
-      "required": ["transactionId", "userId", "type", "points_x100", "status", "source", "referenceId", "idempotencyKey", "description", "createdAt", "metadata"]
+      "required": ["transactionId", "userId", "type", "points_x100000", "status", "source", "referenceId", "idempotencyKey", "description", "createdAt", "metadata"]
     },
     "QuizCategory": {
       "title": "QuizCategory",
@@ -86,11 +87,11 @@
         "promptBn": { "type": "string", "maxLength": 320 },
         "options": { "type": "array" },
         "optionsBn": { "type": "array" },
-        "points_x100": { "type": "integer" },
+        "points_x100000": { "type": "integer" },
         "timeLimitSec": { "type": "integer" },
         "active": { "type": "boolean" }
       },
-      "required": ["id", "categoryId", "difficulty", "prompt", "options", "points_x100", "timeLimitSec", "active"]
+      "required": ["id", "categoryId", "difficulty", "prompt", "options", "points_x100000", "timeLimitSec", "active"]
     },
     "QuizQuestionSecret": {
       "title": "QuizQuestionSecret",
@@ -99,9 +100,9 @@
       "properties": {
         "questionId": { "type": "string", "maxLength": 64 },
         "correctIndex": { "type": "integer" },
-        "points_x100": { "type": "integer" }
+        "points_x100000": { "type": "integer" }
       },
-      "required": ["questionId", "correctIndex", "points_x100"]
+      "required": ["questionId", "correctIndex", "points_x100000"]
     },
     "QuizAttempt": {
       "title": "QuizAttempt",
@@ -114,10 +115,10 @@
         "questionId": { "type": "string", "maxLength": 64 },
         "selectedIndex": { "type": "integer" },
         "isCorrect": { "type": "boolean" },
-        "pointsAwarded_x100": { "type": "integer" },
+        "pointsAwarded_x100000": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["attemptId", "userId", "categoryId", "questionId", "selectedIndex", "isCorrect", "pointsAwarded_x100", "createdAt"]
+      "required": ["attemptId", "userId", "categoryId", "questionId", "selectedIndex", "isCorrect", "pointsAwarded_x100000", "createdAt"]
     },
     "DailyCheckin": {
       "title": "DailyCheckin",
@@ -128,11 +129,11 @@
         "userId": { "type": "string", "maxLength": 128 },
         "dhakaDate": { "type": "string", "maxLength": 16 },
         "streakCount": { "type": "integer" },
-        "rewardPoints_x100": { "type": "integer" },
+        "rewardPoints_x100000": { "type": "integer" },
         "bonusType": { "type": "string", "enum": ["daily", "weekly", "monthly"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["checkinId", "userId", "dhakaDate", "streakCount", "rewardPoints_x100", "bonusType", "createdAt"]
+      "required": ["checkinId", "userId", "dhakaDate", "streakCount", "rewardPoints_x100000", "bonusType", "createdAt"]
     },
     "Referral": {
       "title": "Referral",
@@ -144,12 +145,12 @@
         "referredUid": { "type": "string", "maxLength": 128 },
         "referralCode": { "type": "string", "maxLength": 24 },
         "status": { "type": "string", "enum": ["pending", "qualified", "rewarded", "rejected"] },
-        "qualifyingPoints_x100": { "type": "integer" },
-        "qualificationThreshold_x100": { "type": "integer" },
-        "rewardPoints_x100": { "type": "integer" },
+        "qualifyingPoints_x100000": { "type": "integer" },
+        "qualificationThreshold_x100000": { "type": "integer" },
+        "rewardPoints_x100000": { "type": "integer" },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["referralId", "referrerUid", "referredUid", "referralCode", "status", "qualifyingPoints_x100", "qualificationThreshold_x100", "rewardPoints_x100", "createdAt"]
+      "required": ["referralId", "referrerUid", "referredUid", "referralCode", "status", "qualifyingPoints_x100000", "qualificationThreshold_x100000", "rewardPoints_x100000", "createdAt"]
     },
     "SocialVideoSubmission": {
       "title": "SocialVideoSubmission",
@@ -169,11 +170,11 @@
         "creditedViews": { "type": "integer" },
         "remainderViews": { "type": "integer" },
         "rewardedMilestones": { "type": "integer" },
-        "pointsEarned_x100": { "type": "integer" },
+        "pointsEarned_x100000": { "type": "integer" },
         "providerReference": { "type": "string", "maxLength": 128 },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["submissionId", "userId", "platform", "originalUrl", "videoId", "verificationMode", "status", "verifiedViews", "creditedViews", "remainderViews", "rewardedMilestones", "pointsEarned_x100", "createdAt"]
+      "required": ["submissionId", "userId", "platform", "originalUrl", "videoId", "verificationMode", "status", "verifiedViews", "creditedViews", "remainderViews", "rewardedMilestones", "pointsEarned_x100000", "createdAt"]
     },
     "SocialViewSnapshot": {
       "title": "SocialViewSnapshot",
@@ -189,11 +190,11 @@
         "newlyVerifiedViews": { "type": "integer" },
         "rewardedMilestones": { "type": "integer" },
         "remainingViews": { "type": "integer" },
-        "pointsAwarded_x100": { "type": "integer" },
+        "pointsAwarded_x100000": { "type": "integer" },
         "providerReference": { "type": "string", "maxLength": 128 },
         "verifiedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["snapshotId", "submissionId", "videoId", "userId", "platform", "previouslyProcessedViews", "newlyVerifiedViews", "rewardedMilestones", "remainingViews", "pointsAwarded_x100", "providerReference", "verifiedAt"]
+      "required": ["snapshotId", "submissionId", "videoId", "userId", "platform", "previouslyProcessedViews", "newlyVerifiedViews", "rewardedMilestones", "remainingViews", "pointsAwarded_x100000", "providerReference", "verifiedAt"]
     },
     "SocialRewardRecord": {
       "title": "SocialRewardRecord",
@@ -210,12 +211,12 @@
         "rewardedMilestones": { "type": "integer" },
         "remainingViews": { "type": "integer" },
         "viewsCredited": { "type": "integer" },
-        "pointsAwarded_x100": { "type": "integer" },
+        "pointsAwarded_x100000": { "type": "integer" },
         "transactionId": { "type": "string", "maxLength": 128 },
         "providerReference": { "type": "string", "maxLength": 128 },
         "verifiedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["rewardId", "submissionId", "videoId", "userId", "platform", "rewardedMilestones", "remainingViews", "viewsCredited", "pointsAwarded_x100", "transactionId", "providerReference", "verifiedAt"]
+      "required": ["rewardId", "submissionId", "videoId", "userId", "platform", "rewardedMilestones", "remainingViews", "viewsCredited", "pointsAwarded_x100000", "transactionId", "providerReference", "verifiedAt"]
     },
     "AdRewardRecord": {
       "title": "AdRewardRecord",
@@ -229,11 +230,11 @@
         "providerTransactionId": { "type": "string", "maxLength": 128 },
         "idempotencyKey": { "type": "string", "maxLength": 128 },
         "dhakaDate": { "type": "string", "maxLength": 16 },
-        "rewardPoints_x100": { "type": "integer" },
+        "rewardPoints_x100000": { "type": "integer" },
         "status": { "type": "string", "enum": ["verified", "rejected"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["recordId", "userId", "provider", "providerTransactionId", "idempotencyKey", "dhakaDate", "rewardPoints_x100", "status", "createdAt"]
+      "required": ["recordId", "userId", "provider", "providerTransactionId", "idempotencyKey", "dhakaDate", "rewardPoints_x100000", "status", "createdAt"]
     },
     "RechargeRequest": {
       "title": "RechargeRequest",
@@ -245,11 +246,11 @@
         "operator": { "type": "string", "enum": ["Grameenphone", "Robi", "Banglalink", "Airtel", "Teletalk"] },
         "phoneNumber": { "type": "string", "minLength": 11, "maxLength": 14, "pattern": "^(\\+?88)?01[3-9][0-9]{8}$" },
         "amountBdt": { "type": "integer" },
-        "pointsRequired_x100": { "type": "integer" },
+        "pointsRequired_x100000": { "type": "integer" },
         "status": { "type": "string", "enum": ["pending", "processing", "completed", "rejected"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["requestId", "userId", "operator", "phoneNumber", "amountBdt", "pointsRequired_x100", "status", "createdAt"]
+      "required": ["requestId", "userId", "operator", "phoneNumber", "amountBdt", "pointsRequired_x100000", "status", "createdAt"]
     },
     "GiftCard": {
       "title": "GiftCard",
@@ -261,11 +262,11 @@
         "title": { "type": "string", "maxLength": 100 },
         "titleBn": { "type": "string", "maxLength": 100 },
         "valueLabel": { "type": "string", "maxLength": 32 },
-        "pointsRequired_x100": { "type": "integer" },
+        "pointsRequired_x100000": { "type": "integer" },
         "stockCount": { "type": "integer" },
         "active": { "type": "boolean" }
       },
-      "required": ["id", "category", "title", "valueLabel", "pointsRequired_x100", "stockCount", "active"]
+      "required": ["id", "category", "title", "valueLabel", "pointsRequired_x100000", "stockCount", "active"]
     },
     "GiftCardRedemption": {
       "title": "GiftCardRedemption",
@@ -276,11 +277,11 @@
         "userId": { "type": "string", "maxLength": 128 },
         "giftCardId": { "type": "string", "maxLength": 64 },
         "title": { "type": "string", "maxLength": 100 },
-        "pointsRequired_x100": { "type": "integer" },
+        "pointsRequired_x100000": { "type": "integer" },
         "status": { "type": "string", "enum": ["pending", "fulfilled", "rejected"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["redemptionId", "userId", "giftCardId", "title", "pointsRequired_x100", "status", "createdAt"]
+      "required": ["redemptionId", "userId", "giftCardId", "title", "pointsRequired_x100000", "status", "createdAt"]
     },
     "RewardCampaign": {
       "title": "RewardCampaign",
@@ -290,11 +291,92 @@
         "id": { "type": "string", "maxLength": 64 },
         "title": { "type": "string", "maxLength": 120 },
         "type": { "type": "string", "maxLength": 48 },
-        "totalBudgetPoints_x100": { "type": "integer" },
-        "issuedPoints_x100": { "type": "integer" },
+        "totalBudgetPoints_x100000": { "type": "integer" },
+        "issuedPoints_x100000": { "type": "integer" },
         "active": { "type": "boolean" }
       },
-      "required": ["id", "title", "type", "totalBudgetPoints_x100", "issuedPoints_x100", "active"]
+      "required": ["id", "title", "type", "totalBudgetPoints_x100000", "issuedPoints_x100000", "active"]
+    },
+    "GameCatalog": {
+      "title": "GameCatalog",
+      "description": "Playable and upcoming games displayed in Rewardly Games Arcade.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "slug": { "type": "string", "maxLength": 64 },
+        "title": { "type": "string", "maxLength": 80 },
+        "titleBn": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "maxLength": 48 },
+        "status": { "type": "string", "enum": ["playable", "coming_soon"] },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "integer" }
+      },
+      "required": ["id", "slug", "title", "category", "status", "active", "sortOrder"]
+    },
+    "GameSettings": {
+      "title": "GameSettings",
+      "description": "Admin-configurable Games module economy (0.025 pts/min, 500 min/day) and Games advertisement toggles.",
+      "type": "object",
+      "properties": {
+        "rewardEnabled": { "type": "boolean" },
+        "rewardPerActiveMinute_x100000": { "type": "integer" },
+        "dailyActiveLimitMinutes": { "type": "integer" },
+        "dailyActiveLimitSeconds": { "type": "integer" },
+        "dailyMaxPoints_x100000": { "type": "integer" },
+        "advertisementEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["rewardEnabled", "rewardPerActiveMinute_x100000", "dailyActiveLimitMinutes", "dailyMaxPoints_x100000", "advertisementEnabled"]
+    },
+    "GameSession": {
+      "title": "GameSession",
+      "description": "Server-validated active gameplay session with monotonic sequence & idle checks.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "gameId": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["active", "paused", "ended"] },
+        "dhakaDate": { "type": "string", "maxLength": 16 },
+        "verifiedActiveSeconds": { "type": "integer" },
+        "awardedMinutes": { "type": "integer" },
+        "awardedPoints_x100000": { "type": "integer" },
+        "startedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "userId", "gameId", "status", "dhakaDate", "verifiedActiveSeconds", "awardedMinutes", "awardedPoints_x100000", "startedAt"]
+    },
+    "GameRewardLedger": {
+      "title": "GameRewardLedger",
+      "description": "Immutable per-minute game reward credit entry.",
+      "type": "object",
+      "properties": {
+        "ledgerId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "gameId": { "type": "string", "maxLength": 64 },
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "dhakaDate": { "type": "string", "maxLength": 16 },
+        "minutesAwarded": { "type": "integer" },
+        "pointsAwarded_x100000": { "type": "integer" },
+        "transactionId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ledgerId", "userId", "gameId", "sessionId", "dhakaDate", "minutesAwarded", "pointsAwarded_x100000", "transactionId", "createdAt"]
+    },
+    "GameUserProgress": {
+      "title": "GameUserProgress",
+      "description": "Per-user Asia/Dhaka daily game playtime cap & carryover active seconds state.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "dhakaDate": { "type": "string", "maxLength": 16 },
+        "activeSecondsToday": { "type": "integer" },
+        "minutesAwardedToday": { "type": "integer" },
+        "pointsAwardedToday_x100000": { "type": "integer" },
+        "remainderSeconds": { "type": "integer" },
+        "dailyCapReached": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "dhakaDate", "activeSecondsToday", "minutesAwardedToday", "pointsAwardedToday_x100000", "remainderSeconds", "dailyCapReached", "updatedAt"]
     },
     "AppSettings": {
       "title": "AppSettings",
@@ -302,20 +384,20 @@
       "type": "object",
       "properties": {
         "conversionRateBdtPer100Pts": { "type": "number" },
-        "minRedemptionPoints_x100": { "type": "integer" },
-        "maxDailyRedemptionPoints_x100": { "type": "integer" },
-        "dailyEarnCapPoints_x100": { "type": "integer" },
+        "minRedemptionPoints_x100000": { "type": "integer" },
+        "maxDailyRedemptionPoints_x100000": { "type": "integer" },
+        "dailyEarnCapPoints_x100000": { "type": "integer" },
         "dailyQuizLimit": { "type": "integer" },
-        "quizPointsPerCorrect_x100": { "type": "integer" },
+        "quizPointsPerCorrect_x100000": { "type": "integer" },
         "dailyAdLimit": { "type": "integer" },
-        "adPointsPerCompletion_x100": { "type": "integer" },
-        "adDailyMaxPoints_x100": { "type": "integer" },
-        "referralRewardPoints_x100": { "type": "integer" },
-        "referralQualificationThreshold_x100": { "type": "integer" },
-        "socialPointsPer500Views_x100": { "type": "integer" },
+        "adPointsPerCompletion_x100000": { "type": "integer" },
+        "adDailyMaxPoints_x100000": { "type": "integer" },
+        "referralRewardPoints_x100000": { "type": "integer" },
+        "referralQualificationThreshold_x100000": { "type": "integer" },
+        "socialPointsPer500Views_x100000": { "type": "integer" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["conversionRateBdtPer100Pts", "minRedemptionPoints_x100", "maxDailyRedemptionPoints_x100", "dailyEarnCapPoints_x100", "dailyQuizLimit", "quizPointsPerCorrect_x100", "dailyAdLimit", "adPointsPerCompletion_x100", "referralRewardPoints_x100", "referralQualificationThreshold_x100", "socialPointsPer500Views_x100"]
+      "required": ["conversionRateBdtPer100Pts", "minRedemptionPoints_x100000", "maxDailyRedemptionPoints_x100000", "dailyEarnCapPoints_x100000", "dailyQuizLimit", "quizPointsPerCorrect_x100000", "dailyAdLimit", "adPointsPerCompletion_x100000", "referralRewardPoints_x100000", "referralQualificationThreshold_x100000", "socialPointsPer500Views_x100000"]
     },
     "AdminUser": {
       "title": "AdminUser",
@@ -391,8 +473,8 @@
   },
   "firestore": {
     "/users/{uid}": { "schema": { "$ref": "#/entities/User" }, "description": "Private user profiles isolated to owner and admin." },
-    "/wallets/{uid}": { "schema": { "$ref": "#/entities/Wallet" }, "description": "Server-managed user point wallets (points_x100)." },
-    "/wallet_transactions/{transactionId}": { "schema": { "$ref": "#/entities/WalletTransaction" }, "description": "Immutable wallet transaction ledger (points_x100)." },
+    "/wallets/{uid}": { "schema": { "$ref": "#/entities/Wallet" }, "description": "Server-managed user point wallets (points_x100000)." },
+    "/wallet_transactions/{transactionId}": { "schema": { "$ref": "#/entities/WalletTransaction" }, "description": "Immutable wallet transaction ledger (points_x100000)." },
     "/quiz_categories/{categoryId}": { "schema": { "$ref": "#/entities/QuizCategory" }, "description": "Public active quiz categories." },
     "/quiz_challenges/{questionId}": { "schema": { "$ref": "#/entities/QuizChallenge" }, "description": "Public quiz questions without answer keys." },
     "/quiz_questions/{questionId}": { "schema": { "$ref": "#/entities/QuizQuestionSecret" }, "description": "Admin and server-only quiz answer keys." },
@@ -407,6 +489,11 @@
     "/gift_cards/{giftCardId}": { "schema": { "$ref": "#/entities/GiftCard" }, "description": "Gift card store catalog." },
     "/gift_card_redemptions/{redemptionId}": { "schema": { "$ref": "#/entities/GiftCardRedemption" }, "description": "Gift card redemption orders." },
     "/reward_campaigns/{campaignId}": { "schema": { "$ref": "#/entities/RewardCampaign" }, "description": "Budget-capped reward campaigns." },
+    "/games/{gameId}": { "schema": { "$ref": "#/entities/GameCatalog" }, "description": "Games library catalog items readable by guests and registered users." },
+    "/game_settings/{settingId}": { "schema": { "$ref": "#/entities/GameSettings" }, "description": "Global Games reward and ad configuration." },
+    "/game_sessions/{sessionId}": { "schema": { "$ref": "#/entities/GameSession" }, "description": "Server-validated active gameplay sessions." },
+    "/game_reward_ledger/{ledgerId}": { "schema": { "$ref": "#/entities/GameRewardLedger" }, "description": "Immutable Games reward ledger entries." },
+    "/game_user_progress/{uid}": { "schema": { "$ref": "#/entities/GameUserProgress" }, "description": "User daily game minutes and carryover seconds." },
     "/video_campaigns/{campaignId}": { "schema": { "$ref": "#/entities/VideoCampaign" }, "description": "Publicly browsable video campaigns for guests and registered users." },
     "/app_settings/{settingId}": { "schema": { "$ref": "#/entities/AppSettings" }, "description": "Admin-configurable economy and provider settings." },
     "/admin_users/{uid}": { "schema": { "$ref": "#/entities/AdminUser" }, "description": "Admin role registry." },

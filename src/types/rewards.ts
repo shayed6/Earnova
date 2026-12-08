@@ -22,16 +22,17 @@ export interface UserProfile {
 
 export interface Wallet {
   uid: string;
-  availablePoints_x100: number;
-  pendingPoints_x100: number;
-  redeemedPoints_x100: number;
-  lifetimeEarnedPoints_x100: number;
+  availablePoints_x100000: number;
+  pendingPoints_x100000: number;
+  redeemedPoints_x100000: number;
+  lifetimeEarnedPoints_x100000: number;
   /** Lifetime non-referral earned points used for the 5,000-point referral qualification threshold. Never decreases on redemption. */
-  qualifyingEarnedPoints_x100: number;
-  todayEarnedPoints_x100: number;
+  qualifyingEarnedPoints_x100000: number;
+  todayEarnedPoints_x100000: number;
   lastEarnedDate: string;
   rewardedVideosToday: number;
   rewardedVideoDate: string;
+  precisionVersion?: number;
   updatedAt: string;
 }
 
@@ -41,6 +42,7 @@ export type TransactionType =
   | 'REFERRAL_REWARD'
   | 'SOCIAL_VIDEO_REWARD'
   | 'DAILY_CHECKIN'
+  | 'GAME_REWARD'
   | 'REDEMPTION'
   | 'ADMIN_ADJUSTMENT';
 
@@ -50,7 +52,7 @@ export interface WalletTransaction {
   transactionId: string;
   userId: string;
   type: TransactionType;
-  points_x100: number;
+  points_x100000: number;
   status: TransactionStatus;
   source: string;
   referenceId: string;
@@ -81,7 +83,7 @@ export interface QuizChallenge {
   promptBn: string;
   options: string[];
   optionsBn: string[];
-  points_x100: number;
+  points_x100000: number;
   timeLimitSec: number;
   active: boolean;
   /** Only populated in local sandbox mode or admin editor; never exposed in production client reads */
@@ -96,7 +98,7 @@ export interface QuizAttempt {
   questionPrompt: string;
   selectedIndex: number;
   isCorrect: boolean;
-  pointsAwarded_x100: number;
+  pointsAwarded_x100000: number;
   durationMs: number;
   createdAt: string;
 }
@@ -106,7 +108,7 @@ export interface DailyCheckin {
   userId: string;
   dhakaDate: string;
   streakCount: number;
-  rewardPoints_x100: number;
+  rewardPoints_x100000: number;
   bonusType: 'daily' | 'weekly' | 'monthly';
   createdAt: string;
 }
@@ -121,9 +123,9 @@ export interface ReferralRecord {
   referredName: string;
   referralCode: string;
   status: ReferralStatus;
-  qualifyingPoints_x100: number;
-  qualificationThreshold_x100: number;
-  rewardPoints_x100: number;
+  qualifyingPoints_x100000: number;
+  qualificationThreshold_x100000: number;
+  rewardPoints_x100000: number;
   qualificationReason: string;
   createdAt: string;
   qualifiedAt?: string;
@@ -146,7 +148,7 @@ export interface SocialVideoSubmission {
   creditedViews: number;
   remainderViews: number;
   rewardedMilestones: number;
-  pointsEarned_x100: number;
+  pointsEarned_x100000: number;
   providerReference?: string;
   lastSyncedAt?: string;
   createdAt: string;
@@ -162,7 +164,7 @@ export interface SocialViewSnapshot {
   newlyVerifiedViews: number;
   rewardedMilestones: number;
   remainingViews: number;
-  pointsAwarded_x100: number;
+  pointsAwarded_x100000: number;
   providerReference: string;
   verifiedAt: string;
 }
@@ -178,7 +180,7 @@ export interface SocialRewardRecord {
   rewardedMilestones: number;
   remainingViews: number;
   viewsCredited: number;
-  pointsAwarded_x100: number;
+  pointsAwarded_x100000: number;
   transactionId: string;
   providerReference: string;
   verifiedAt: string;
@@ -192,7 +194,7 @@ export interface AdRewardRecord {
   providerTransactionId: string;
   idempotencyKey: string;
   dhakaDate: string;
-  rewardPoints_x100: number;
+  rewardPoints_x100000: number;
   status: 'verified' | 'rejected';
   transactionId?: string;
   createdAt: string;
@@ -206,7 +208,7 @@ export interface RechargeRequest {
   operator: TelecomOperator;
   phoneNumber: string;
   amountBdt: number;
-  pointsRequired_x100: number;
+  pointsRequired_x100000: number;
   status: 'pending' | 'processing' | 'completed' | 'rejected';
   providerReference?: string;
   adminNote?: string;
@@ -222,7 +224,7 @@ export interface GiftCardProduct {
   title: string;
   titleBn: string;
   valueLabel: string;
-  pointsRequired_x100: number;
+  pointsRequired_x100000: number;
   stockCount: number;
   imageKey: 'google_play' | 'amazon' | 'steam' | 'other';
   active: boolean;
@@ -235,7 +237,7 @@ export interface GiftCardRedemption {
   giftCardId: string;
   title: string;
   valueLabel: string;
-  pointsRequired_x100: number;
+  pointsRequired_x100000: number;
   status: 'pending' | 'fulfilled' | 'rejected';
   deliveryReference?: string;
   createdAt: string;
@@ -245,9 +247,9 @@ export interface GiftCardRedemption {
 export interface RewardCampaign {
   id: string;
   title: string;
-  type: 'quiz' | 'ads' | 'checkin' | 'referral' | 'social';
-  totalBudgetPoints_x100: number;
-  issuedPoints_x100: number;
+  type: 'quiz' | 'ads' | 'checkin' | 'referral' | 'social' | 'games';
+  totalBudgetPoints_x100000: number;
+  issuedPoints_x100000: number;
   active: boolean;
 }
 
@@ -266,29 +268,30 @@ export interface CampaignToggles {
   checkin: boolean;
   referral: boolean;
   social: boolean;
+  games: boolean;
 }
 
 export interface AppSettings {
   conversionRateBdtPer100Pts: number;
-  minRedemptionPoints_x100: number;
-  maxDailyRedemptionPoints_x100: number;
-  dailyEarnCapPoints_x100: number;
+  minRedemptionPoints_x100000: number;
+  maxDailyRedemptionPoints_x100000: number;
+  dailyEarnCapPoints_x100000: number;
   dailyQuizLimit: number;
-  quizPointsPerCorrect_x100: number;
+  quizPointsPerCorrect_x100000: number;
   dailyAdLimit: number;
-  adPointsPerCompletion_x100: number;
-  adDailyMaxPoints_x100: number;
+  adPointsPerCompletion_x100000: number;
+  adDailyMaxPoints_x100000: number;
   adProviderConfigured: boolean;
   adProviderName: string;
   rechargeProviderConfigured: boolean;
   rechargeProviderName: string;
-  checkinDailyPoints_x100: number;
-  checkinWeeklyBonus_x100: number;
-  checkinMonthlyBonus_x100: number;
-  referralRewardPoints_x100: number;
-  referralQualificationThreshold_x100: number;
+  checkinDailyPoints_x100000: number;
+  checkinWeeklyBonus_x100000: number;
+  checkinMonthlyBonus_x100000: number;
+  referralRewardPoints_x100000: number;
+  referralQualificationThreshold_x100000: number;
   referralQualificationRule: string;
-  socialPointsPer500Views_x100: number;
+  socialPointsPer500Views_x100000: number;
   socialPlatforms: SocialPlatformConfig[];
   campaignToggles: CampaignToggles;
   updatedAt: string;
@@ -321,7 +324,7 @@ export interface LeaderboardEntry {
   uid: string;
   displayName: string;
   country: string;
-  points_x100: number;
+  points_x100000: number;
   quizzesWon: number;
 }
 
@@ -373,13 +376,92 @@ export interface GuestQuizSession {
 export interface AdStatusSummary {
   completedToday: number;
   remainingToday: number;
-  pointsEarnedToday_x100: number;
+  pointsEarnedToday_x100000: number;
   dailyLimit: number;
-  dailyMaxPoints_x100: number;
-  rewardPerAd_x100: number;
+  dailyMaxPoints_x100000: number;
+  rewardPerAd_x100000: number;
   dhakaDate: string;
   resetTimezone: 'Asia/Dhaka';
   providerConfigured: boolean;
   providerName: string;
   campaignEnabled?: boolean;
+}
+
+export interface GameCatalogItem {
+  id: string;
+  slug: string;
+  title: string;
+  titleBn: string;
+  category: string;
+  categoryBn: string;
+  description: string;
+  descriptionBn: string;
+  thumbnailUrl: string;
+  status: 'playable' | 'coming_soon';
+  active: boolean;
+  sortOrder: number;
+  featured?: boolean;
+}
+
+export interface GameSettings {
+  rewardEnabled: boolean;
+  rewardPerActiveMinute_x100000: number;
+  dailyActiveLimitMinutes: number;
+  dailyActiveLimitSeconds: number;
+  dailyMaxPoints_x100000: number;
+  advertisementEnabled: boolean;
+  adProviderLabel?: string;
+  updatedAt: string;
+}
+
+export interface GameSessionRecord {
+  sessionId: string;
+  userId: string;
+  gameId: string;
+  status: 'active' | 'paused' | 'ended';
+  dhakaDate: string;
+  startedAt: string;
+  lastInteractionAt: string;
+  lastHeartbeatAt: string;
+  endedAt?: string;
+  lastSequence: number;
+  verifiedActiveSeconds: number;
+  awardedMinutes: number;
+  awardedPoints_x100000: number;
+  bestScore: number;
+  moveCount: number;
+}
+
+export interface GameRewardLedgerEntry {
+  ledgerId: string;
+  userId: string;
+  gameId: string;
+  sessionId: string;
+  dhakaDate: string;
+  minutesAwarded: number;
+  pointsAwarded_x100000: number;
+  transactionId: string;
+  createdAt: string;
+}
+
+export interface GameUserProgress {
+  uid: string;
+  dhakaDate: string;
+  activeSecondsToday: number;
+  minutesAwardedToday: number;
+  pointsAwardedToday_x100000: number;
+  remainderSeconds: number;
+  dailyLimitMinutes: number;
+  dailyMaxPoints_x100000: number;
+  rewardPerActiveMinute_x100000: number;
+  dailyCapReached: boolean;
+  activeSessionId?: string | null;
+  updatedAt: string;
+}
+
+export interface GamesDashboardSummary {
+  settings: GameSettings;
+  progress: GameUserProgress;
+  games: GameCatalogItem[];
+  recentLedger: GameRewardLedgerEntry[];
 }

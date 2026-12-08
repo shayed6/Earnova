@@ -11,20 +11,28 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useRewards } from '../context/RewardsContext';
-import { AppSettings, CampaignToggles, QuizDifficulty, SocialPlatform } from '../types/rewards';
+import {
+  AppSettings,
+  CampaignToggles,
+  GameSettings,
+  QuizDifficulty,
+  SocialPlatform,
+} from '../types/rewards';
 import {
   formatBdtAmount,
-  formatPointsX100,
-  formatPointsX100AsBdt,
-  fromPointsX100,
+  formatPointsX100000,
+  formatPointsX100000AsBdt,
+  fromPointsX100000,
+  pointsX100000ToBdtExact,
   resolveEffectiveBdtPer100Pts,
-  toPointsX100,
+  toPointsX100000,
 } from '../utils/points';
 
 type AdminSection =
   | 'overview'
   | 'users'
   | 'quiz'
+  | 'games'
   | 'ads'
   | 'checkin'
   | 'referral'
@@ -40,6 +48,7 @@ type AdminSection =
 
 const BREAKDOWN_LABELS: Array<{ key: string; label: string }> = [
   { key: 'QUIZ_REWARD', label: 'Quiz Challenge' },
+  { key: 'GAME_REWARD', label: 'Games Arcade' },
   { key: 'REWARD_VIDEO', label: 'Reward Video Ads' },
   { key: 'REFERRAL_REWARD', label: 'Referral Bonuses' },
   { key: 'SOCIAL_VIDEO_REWARD', label: 'Social Video Milestones' },
@@ -60,6 +69,10 @@ export const AdminDashboardView: React.FC = () => {
     referrals,
     socialVideos,
     socialSnapshots,
+    gamesCatalog,
+    gameSettings,
+    gameLedger,
+    adminGameSessions,
     transactions,
     recharges,
     giftCards,
@@ -74,6 +87,8 @@ export const AdminDashboardView: React.FC = () => {
     busyAction,
     reauthenticateAdmin,
     adminSaveSettings,
+    adminUpdateGameSettings,
+    adminUpsertGameCatalog,
     adminAddQuizChallenge,
     adminDeleteQuizChallenge,
     adminProcessRecharge,
@@ -88,12 +103,17 @@ export const AdminDashboardView: React.FC = () => {
 
   const [section, setSection] = useState<AdminSection>('overview');
   const [draftSettings, setDraftSettings] = useState<AppSettings>(settings);
+  const [draftGameSettings, setDraftGameSettings] = useState<GameSettings>(gameSettings);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [reauthPassword, setReauthPassword] = useState('');
 
   useEffect(() => {
     setDraftSettings(settings);
   }, [settings]);
+
+  useEffect(() => {
+    setDraftGameSettings(gameSettings);
+  }, [gameSettings]);
 
   // Inject robots noindex, nofollow while the private operations route is mounted
   useEffect(() => {
@@ -144,8 +164,8 @@ export const AdminDashboardView: React.FC = () => {
   const totalGiftStock = giftCards.reduce((sum, g) => sum + g.stockCount, 0);
   const pendingRechargesCount = recharges.filter((r) => r.status === 'pending').length;
   const openFraudCount = fraudAlerts.filter((a) => a.status === 'open').length;
-  const totalBudgetRemaining_x100 = campaigns.reduce(
-    (sum, c) => sum + Math.max(0, c.totalBudgetPoints_x100 - c.issuedPoints_x100),
+  const totalBudgetRemaining_x100000 = campaigns.reduce(
+    (sum, c) => sum + Math.max(0, c.totalBudgetPoints_x100000 - c.issuedPoints_x100000),
     0
   );
 
@@ -153,6 +173,7 @@ export const AdminDashboardView: React.FC = () => {
     { id: 'overview', label: 'Overview' },
     { id: 'users', label: '1. Users' },
     { id: 'quiz', label: '2. Quiz' },
+    { id: 'games', label: 'Games' },
     { id: 'ads', label: '3. Reward Videos' },
     { id: 'checkin', label: '4. Check-in' },
     { id: 'referral', label: '5. Referrals' },
@@ -208,7 +229,7 @@ export const AdminDashboardView: React.FC = () => {
       promptBn: qPromptBn.trim() || qPrompt.trim(),
       options,
       optionsBn: options,
-      points_x100: Math.max(1, toPointsX100(Number(qPoints))),
+      points_x100000: Math.max(1, toPointsX100000(Number(qPoints))),
       timeLimitSec: 25,
       active: true,
       correctIndex: qCorrect,
@@ -318,7 +339,7 @@ export const AdminDashboardView: React.FC = () => {
             <div className="glossy-navy-card rounded-2xl p-5 text-white">
               <div className="text-xs text-white/75 mb-1">Total Points Issued</div>
               <div className="text-2xl font-bold font-mono tabular-nums">
-                {formatPointsX100(adminAnalytics.totalIssuedPoints_x100)} pts
+                {formatPointsX100000(adminAnalytics.totalIssuedPoints_x100000)} pts
               </div>
               <div className="text-[11px] text-white/70 mt-1">All verified ledger credits</div>
             </div>
@@ -337,7 +358,7 @@ export const AdminDashboardView: React.FC = () => {
             <div className="glass-surface rounded-2xl p-5">
               <div className="text-xs text-[#0B1F45]/60 mb-1">Campaign Budget Left</div>
               <div className="text-xl font-bold text-[#16A36A] font-mono tabular-nums">
-                {formatPointsX100(totalBudgetRemaining_x100)} pts
+                {formatPointsX100000(totalBudgetRemaining_x100000)} pts
               </div>
             </div>
             <div className="glass-surface rounded-2xl p-5">
@@ -367,7 +388,7 @@ export const AdminDashboardView: React.FC = () => {
             <h3 className="text-base font-bold text-[#0B1F45]">Points Issued Breakdown by Reward Type</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {BREAKDOWN_LABELS.map((item) => {
-                const value_x100 = adminAnalytics.breakdown_x100[item.key] || 0;
+                const value_x100000 = adminAnalytics.breakdown_x100000[item.key] || 0;
                 return (
                   <div key={item.key} className="rounded-2xl bg-white border border-[#174EA6]/12 p-4 flex items-center justify-between">
                     <div>
@@ -375,7 +396,7 @@ export const AdminDashboardView: React.FC = () => {
                       <div className="text-[11px] font-mono text-[#0B1F45]/55">{item.key}</div>
                     </div>
                     <div className="text-base font-mono font-bold text-[#174EA6] tabular-nums">
-                      {formatPointsX100(value_x100)} pts
+                      {formatPointsX100000(value_x100000)} pts
                     </div>
                   </div>
                 );
@@ -394,7 +415,7 @@ export const AdminDashboardView: React.FC = () => {
                 User Wallet Adjustment (Audited Ledger · Enter Points)
               </h3>
               <p className="text-xs text-[#0B1F45]/60 mt-0.5 tabular-nums">
-                Equivalent value: {formatPointsX100AsBdt(toPointsX100(Math.abs(adjDelta)), settings.conversionRateBdtPer100Pts, true)}
+                Equivalent value: {formatPointsX100000AsBdt(toPointsX100000(Math.abs(adjDelta)), settings.conversionRateBdtPer100Pts, true)}
               </p>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
@@ -407,7 +428,7 @@ export const AdminDashboardView: React.FC = () => {
               />
               <input
                 type="number"
-                step="0.01"
+                step="0.001"
                 value={adjDelta}
                 onChange={(e) => setAdjDelta(Number(e.target.value))}
                 className="h-11 px-3.5 rounded-xl bg-white border border-[#174EA6]/15 text-xs font-mono"
@@ -422,7 +443,7 @@ export const AdminDashboardView: React.FC = () => {
               <button
                 type="button"
                 onClick={async () => {
-                  const res = await adminAdjustUserPoints(adjUid, toPointsX100(adjDelta), adjReason);
+                  const res = await adminAdjustUserPoints(adjUid, toPointsX100000(adjDelta), adjReason);
                   setFeedback({ ok: res.ok, text: res.message });
                 }}
                 className="h-11 rounded-xl glossy-primary-btn text-white text-xs font-semibold"
@@ -524,10 +545,10 @@ export const AdminDashboardView: React.FC = () => {
                 </select>
                 <input
                   type="number"
-                  step="0.01"
+                  step="0.001"
                   value={qPoints}
                   onChange={(e) => setQPoints(Number(e.target.value))}
-                  min={0.01}
+                  min={0.001}
                   max={50}
                   className="h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 text-xs font-mono"
                 />
@@ -611,7 +632,7 @@ export const AdminDashboardView: React.FC = () => {
                     <div>
                       <div className="font-semibold text-[#0B1F45]">{c.prompt}</div>
                       <div className="text-[#0B1F45]/55">
-                        {c.difficulty} · +{formatPointsX100(c.points_x100)} pts · {c.timeLimitSec}s
+                        {c.difficulty} · +{formatPointsX100000(c.points_x100000)} pts · {c.timeLimitSec}s
                       </div>
                     </div>
                     <button
@@ -647,10 +668,261 @@ export const AdminDashboardView: React.FC = () => {
                       </div>
                     </div>
                     <span className={`font-mono font-bold tabular-nums ${a.isCorrect ? 'text-[#16A36A]' : 'text-[#E34B5B]'}`}>
-                      {a.isCorrect ? `+${formatPointsX100(a.pointsAwarded_x100)} pts` : '0 pts'}
+                      {a.isCorrect ? `+${formatPointsX100000(a.pointsAwarded_x100000)} pts` : '0 pts'}
                     </span>
                   </div>
                 ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Games Arcade Management */}
+      {section === 'games' && (
+        <div className="space-y-6">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              const res = await adminUpdateGameSettings(draftGameSettings);
+              setFeedback({ ok: res.ok, text: res.message });
+            }}
+            className="glass-surface rounded-3xl p-6 space-y-5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-bold text-[#0B1F45]">
+                  Games Arcade Reward &amp; Advertisement Controls
+                </h3>
+                <p className="text-xs text-[#0B1F45]/60 mt-0.5">
+                  Confirmed rate: 0.025 pts/active minute · Max 500 minutes (12.50 pts) per Asia/Dhaka day.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraftGameSettings((prev) => ({
+                      ...prev,
+                      rewardEnabled: !prev.rewardEnabled,
+                    }))
+                  }
+                  className={`min-h-[36px] px-3.5 py-1.5 rounded-xl font-semibold border ${
+                    draftGameSettings.rewardEnabled
+                      ? 'bg-[#16A36A]/10 text-[#16A36A] border-[#16A36A]/25'
+                      : 'bg-[#E34B5B]/10 text-[#E34B5B] border-[#E34B5B]/25'
+                  }`}
+                >
+                  Rewards: {draftGameSettings.rewardEnabled ? 'Enabled' : 'Paused'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setDraftGameSettings((prev) => ({
+                      ...prev,
+                      advertisementEnabled: !prev.advertisementEnabled,
+                    }))
+                  }
+                  className={`min-h-[36px] px-3.5 py-1.5 rounded-xl font-semibold border ${
+                    draftGameSettings.advertisementEnabled
+                      ? 'bg-[#2878F0]/10 text-[#174EA6] border-[#2878F0]/30'
+                      : 'bg-white text-[#0B1F45]/65 border-[#174EA6]/15'
+                  }`}
+                >
+                  Games Ads: {draftGameSettings.advertisementEnabled ? 'Enabled' : 'Disabled (Default)'}
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
+              <div>
+                <label className="block font-semibold text-[#0B1F45]/75 mb-1">
+                  Points per Active Minute (pts)
+                </label>
+                <input
+                  type="number"
+                  step="0.001"
+                  min="0"
+                  value={fromPointsX100000(draftGameSettings.rewardPerActiveMinute_x100000)}
+                  onChange={(e) => {
+                    const rewardPerMin = toPointsX100000(Number(e.target.value));
+                    setDraftGameSettings((prev) => ({
+                      ...prev,
+                      rewardPerActiveMinute_x100000: rewardPerMin,
+                      dailyMaxPoints_x100000: rewardPerMin * prev.dailyActiveLimitMinutes,
+                    }));
+                  }}
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
+                />
+                <div className="text-[11px] text-[#0B1F45]/55 mt-1 tabular-nums">
+                  ≈ ৳{pointsX100000ToBdtExact(draftGameSettings.rewardPerActiveMinute_x100000, settings.conversionRateBdtPer100Pts).toFixed(6)} / min
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[#0B1F45]/75 mb-1">
+                  Daily Active Limit (Minutes / Dhaka Day)
+                </label>
+                <input
+                  type="number"
+                  step="1"
+                  min="1"
+                  max="1440"
+                  value={draftGameSettings.dailyActiveLimitMinutes}
+                  onChange={(e) => {
+                    const mins = Math.max(1, Math.trunc(Number(e.target.value) || 500));
+                    setDraftGameSettings((prev) => ({
+                      ...prev,
+                      dailyActiveLimitMinutes: mins,
+                      dailyActiveLimitSeconds: mins * 60,
+                      dailyMaxPoints_x100000: prev.rewardPerActiveMinute_x100000 * mins,
+                    }));
+                  }}
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
+                />
+                <div className="text-[11px] text-[#0B1F45]/55 mt-1 tabular-nums">
+                  Daily Cap: {formatPointsX100000(draftGameSettings.rewardPerActiveMinute_x100000 * draftGameSettings.dailyActiveLimitMinutes)} pts (৳
+                  {pointsX100000ToBdtExact(
+                    draftGameSettings.rewardPerActiveMinute_x100000 * draftGameSettings.dailyActiveLimitMinutes,
+                    settings.conversionRateBdtPer100Pts
+                  ).toFixed(4)}
+                  )
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-semibold text-[#0B1F45]/75 mb-1">
+                  Games Ad Slot Label (0 pts)
+                </label>
+                <input
+                  type="text"
+                  value={draftGameSettings.adProviderLabel || ''}
+                  onChange={(e) =>
+                    setDraftGameSettings((prev) => ({
+                      ...prev,
+                      adProviderLabel: e.target.value,
+                    }))
+                  }
+                  placeholder="Rewardly Games Sponsor Slot"
+                  className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15"
+                />
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              className="min-h-[42px] px-6 py-2 rounded-xl glossy-primary-btn text-white text-xs font-semibold"
+            >
+              Save Games Settings
+            </button>
+          </form>
+
+          {/* Game Catalog Controls */}
+          <div className="glass-surface rounded-3xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-[#174EA6]/10 font-bold text-sm text-[#0B1F45]">
+              Games Catalog ({gamesCatalog.length})
+            </div>
+            <div className="divide-y divide-[#174EA6]/8">
+              {gamesCatalog.map((game) => (
+                <div
+                  key={game.id}
+                  className="px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 text-xs"
+                >
+                  <div>
+                    <div className="font-bold text-[#0B1F45]">
+                      {game.title} <span className="font-mono text-[#174EA6]">({game.slug})</span>
+                    </div>
+                    <div className="text-[#0B1F45]/60 mt-0.5">
+                      {game.category} · Status:{' '}
+                      <span className="font-semibold uppercase">{game.status}</span> ·{' '}
+                      {game.active ? 'Visible' : 'Hidden'}
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await adminUpsertGameCatalog({
+                          ...game,
+                          status: game.status === 'playable' ? 'coming_soon' : 'playable',
+                        });
+                        setFeedback({ ok: res.ok, text: res.message });
+                      }}
+                      className="min-h-[34px] px-3 py-1 rounded-lg bg-[#EAF1FC] text-[#174EA6] font-semibold"
+                    >
+                      Set {game.status === 'playable' ? 'Coming Soon' : 'Playable'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await adminUpsertGameCatalog({
+                          ...game,
+                          active: !game.active,
+                        });
+                        setFeedback({ ok: res.ok, text: res.message });
+                      }}
+                      className="min-h-[34px] px-3 py-1 rounded-lg border border-[#174EA6]/20 font-semibold"
+                    >
+                      {game.active ? 'Hide' : 'Show'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="glass-surface rounded-3xl overflow-hidden">
+              <div className="px-6 py-4 border-b border-[#174EA6]/10 font-bold text-sm text-[#0B1F45]">
+                Active &amp; Recent Game Sessions ({adminGameSessions.length})
+              </div>
+              {adminGameSessions.length === 0 ? (
+                <div className="p-6 text-xs text-[#0B1F45]/60">No game sessions recorded yet.</div>
+              ) : (
+                <div className="divide-y divide-[#174EA6]/8 max-h-[360px] overflow-y-auto">
+                  {adminGameSessions.map((gs) => (
+                    <div key={gs.sessionId} className="px-6 py-3.5 flex items-center justify-between gap-3 text-xs">
+                      <div>
+                        <div className="font-semibold text-[#0B1F45]">
+                          {gs.gameId} · {gs.status.toUpperCase()} · {gs.dhakaDate}
+                        </div>
+                        <div className="font-mono text-[#0B1F45]/55">
+                          UID {gs.userId} · {gs.verifiedActiveSeconds}s · {gs.awardedMinutes} min · Moves {gs.moveCount} · Best {gs.bestScore}
+                        </div>
+                      </div>
+                      <span className="font-mono font-bold text-[#16A36A] tabular-nums shrink-0">
+                        +{formatPointsX100000(gs.awardedPoints_x100000)} pts
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="glass-surface rounded-3xl overflow-hidden">
+              <div className="px-6 py-4 border-b border-[#174EA6]/10 font-bold text-sm text-[#0B1F45]">
+                Game Active-Minute Ledger ({gameLedger.length})
+              </div>
+              {gameLedger.length === 0 ? (
+                <div className="p-6 text-xs text-[#0B1F45]/60">No game minute rewards credited yet.</div>
+              ) : (
+                <div className="divide-y divide-[#174EA6]/8 max-h-[360px] overflow-y-auto">
+                  {gameLedger.map((gl) => (
+                    <div key={gl.ledgerId} className="px-6 py-3.5 flex items-center justify-between gap-3 text-xs">
+                      <div>
+                        <div className="font-semibold text-[#0B1F45]">
+                          {gl.gameId} · +{gl.minutesAwarded} min · {gl.dhakaDate}
+                        </div>
+                        <div className="font-mono text-[#0B1F45]/55">
+                          {gl.transactionId} · UID {gl.userId}
+                        </div>
+                      </div>
+                      <span className="font-mono font-bold text-[#16A36A] tabular-nums shrink-0">
+                        +{formatPointsX100000(gl.pointsAwarded_x100000)} pts
+                      </span>
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           </div>
@@ -669,12 +941,12 @@ export const AdminDashboardView: React.FC = () => {
                 <label className="block font-semibold text-[#0B1F45]/75 mb-1">Quiz Correct (pts)</label>
                 <input
                   type="number"
-                  step="0.01"
-                  value={fromPointsX100(draftSettings.quizPointsPerCorrect_x100)}
+                  step="0.001"
+                  value={fromPointsX100000(draftSettings.quizPointsPerCorrect_x100000)}
                   onChange={(e) =>
                     setDraftSettings({
                       ...draftSettings,
-                      quizPointsPerCorrect_x100: toPointsX100(Number(e.target.value)),
+                      quizPointsPerCorrect_x100000: toPointsX100000(Number(e.target.value)),
                     })
                   }
                   className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
@@ -696,11 +968,11 @@ export const AdminDashboardView: React.FC = () => {
                 <input
                   type="number"
                   step="0.01"
-                  value={fromPointsX100(draftSettings.adPointsPerCompletion_x100)}
+                  value={fromPointsX100000(draftSettings.adPointsPerCompletion_x100000)}
                   onChange={(e) =>
                     setDraftSettings({
                       ...draftSettings,
-                      adPointsPerCompletion_x100: toPointsX100(Number(e.target.value)),
+                      adPointsPerCompletion_x100000: toPointsX100000(Number(e.target.value)),
                     })
                   }
                   className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
@@ -722,11 +994,11 @@ export const AdminDashboardView: React.FC = () => {
                 <input
                   type="number"
                   step="0.01"
-                  value={fromPointsX100(draftSettings.adDailyMaxPoints_x100)}
+                  value={fromPointsX100000(draftSettings.adDailyMaxPoints_x100000)}
                   onChange={(e) =>
                     setDraftSettings({
                       ...draftSettings,
-                      adDailyMaxPoints_x100: toPointsX100(Number(e.target.value)),
+                      adDailyMaxPoints_x100000: toPointsX100000(Number(e.target.value)),
                     })
                   }
                   className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
@@ -737,11 +1009,11 @@ export const AdminDashboardView: React.FC = () => {
                 <input
                   type="number"
                   step="0.01"
-                  value={fromPointsX100(draftSettings.referralRewardPoints_x100)}
+                  value={fromPointsX100000(draftSettings.referralRewardPoints_x100000)}
                   onChange={(e) =>
                     setDraftSettings({
                       ...draftSettings,
-                      referralRewardPoints_x100: toPointsX100(Number(e.target.value)),
+                      referralRewardPoints_x100000: toPointsX100000(Number(e.target.value)),
                     })
                   }
                   className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
@@ -752,11 +1024,11 @@ export const AdminDashboardView: React.FC = () => {
                 <input
                   type="number"
                   step="1"
-                  value={fromPointsX100(draftSettings.referralQualificationThreshold_x100)}
+                  value={fromPointsX100000(draftSettings.referralQualificationThreshold_x100000)}
                   onChange={(e) =>
                     setDraftSettings({
                       ...draftSettings,
-                      referralQualificationThreshold_x100: toPointsX100(Number(e.target.value)),
+                      referralQualificationThreshold_x100000: toPointsX100000(Number(e.target.value)),
                     })
                   }
                   className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
@@ -767,11 +1039,11 @@ export const AdminDashboardView: React.FC = () => {
                 <input
                   type="number"
                   step="0.01"
-                  value={fromPointsX100(draftSettings.socialPointsPer500Views_x100)}
+                  value={fromPointsX100000(draftSettings.socialPointsPer500Views_x100000)}
                   onChange={(e) =>
                     setDraftSettings({
                       ...draftSettings,
-                      socialPointsPer500Views_x100: toPointsX100(Number(e.target.value)),
+                      socialPointsPer500Views_x100000: toPointsX100000(Number(e.target.value)),
                     })
                   }
                   className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
@@ -782,11 +1054,11 @@ export const AdminDashboardView: React.FC = () => {
                 <input
                   type="number"
                   step="0.01"
-                  value={fromPointsX100(draftSettings.checkinDailyPoints_x100)}
+                  value={fromPointsX100000(draftSettings.checkinDailyPoints_x100000)}
                   onChange={(e) =>
                     setDraftSettings({
                       ...draftSettings,
-                      checkinDailyPoints_x100: toPointsX100(Number(e.target.value)),
+                      checkinDailyPoints_x100000: toPointsX100000(Number(e.target.value)),
                     })
                   }
                   className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
@@ -797,11 +1069,11 @@ export const AdminDashboardView: React.FC = () => {
                 <input
                   type="number"
                   step="0.01"
-                  value={fromPointsX100(draftSettings.checkinWeeklyBonus_x100)}
+                  value={fromPointsX100000(draftSettings.checkinWeeklyBonus_x100000)}
                   onChange={(e) =>
                     setDraftSettings({
                       ...draftSettings,
-                      checkinWeeklyBonus_x100: toPointsX100(Number(e.target.value)),
+                      checkinWeeklyBonus_x100000: toPointsX100000(Number(e.target.value)),
                     })
                   }
                   className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
@@ -812,11 +1084,11 @@ export const AdminDashboardView: React.FC = () => {
                 <input
                   type="number"
                   step="0.01"
-                  value={fromPointsX100(draftSettings.checkinMonthlyBonus_x100)}
+                  value={fromPointsX100000(draftSettings.checkinMonthlyBonus_x100000)}
                   onChange={(e) =>
                     setDraftSettings({
                       ...draftSettings,
-                      checkinMonthlyBonus_x100: toPointsX100(Number(e.target.value)),
+                      checkinMonthlyBonus_x100000: toPointsX100000(Number(e.target.value)),
                     })
                   }
                   className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
@@ -826,11 +1098,11 @@ export const AdminDashboardView: React.FC = () => {
                 <label className="block font-semibold text-[#0B1F45]/75 mb-1">Min Redemption (pts)</label>
                 <input
                   type="number"
-                  value={fromPointsX100(draftSettings.minRedemptionPoints_x100)}
+                  value={fromPointsX100000(draftSettings.minRedemptionPoints_x100000)}
                   onChange={(e) =>
                     setDraftSettings({
                       ...draftSettings,
-                      minRedemptionPoints_x100: toPointsX100(Number(e.target.value)),
+                      minRedemptionPoints_x100000: toPointsX100000(Number(e.target.value)),
                     })
                   }
                   className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
@@ -840,11 +1112,11 @@ export const AdminDashboardView: React.FC = () => {
                 <label className="block font-semibold text-[#0B1F45]/75 mb-1">Daily Earn Cap (pts)</label>
                 <input
                   type="number"
-                  value={fromPointsX100(draftSettings.dailyEarnCapPoints_x100)}
+                  value={fromPointsX100000(draftSettings.dailyEarnCapPoints_x100000)}
                   onChange={(e) =>
                     setDraftSettings({
                       ...draftSettings,
-                      dailyEarnCapPoints_x100: toPointsX100(Number(e.target.value)),
+                      dailyEarnCapPoints_x100000: toPointsX100000(Number(e.target.value)),
                     })
                   }
                   className="w-full h-10 px-3 rounded-xl bg-white border border-[#174EA6]/15 font-mono"
@@ -900,7 +1172,7 @@ export const AdminDashboardView: React.FC = () => {
                         </div>
                       </div>
                       <span className="font-mono font-bold text-[#16A36A] tabular-nums">
-                        +{formatPointsX100(rec.rewardPoints_x100)} pts ({rec.status})
+                        +{formatPointsX100000(rec.rewardPoints_x100000)} pts ({rec.status})
                       </span>
                     </div>
                   ))
@@ -925,12 +1197,12 @@ export const AdminDashboardView: React.FC = () => {
                           {r.referredName} ({r.referredEmailMasked}) · Code {r.referralCode}
                         </div>
                         <div className="text-[#0B1F45]/55">
-                          Qualifying: {formatPointsX100(r.qualifyingPoints_x100)} /{' '}
-                          {formatPointsX100(r.qualificationThreshold_x100)} pts · {r.qualificationReason}
+                          Qualifying: {formatPointsX100000(r.qualifyingPoints_x100000)} /{' '}
+                          {formatPointsX100000(r.qualificationThreshold_x100000)} pts · {r.qualificationReason}
                         </div>
                       </div>
                       <span className="font-mono font-bold uppercase text-[#174EA6] shrink-0">
-                        {r.status} · {r.status === 'rewarded' ? `+${formatPointsX100(r.rewardPoints_x100)} pts` : '0 pts'}
+                        {r.status} · {r.status === 'rewarded' ? `+${formatPointsX100000(r.rewardPoints_x100000)} pts` : '0 pts'}
                       </span>
                     </div>
                   ))
@@ -1012,7 +1284,7 @@ export const AdminDashboardView: React.FC = () => {
                     </div>
                   </div>
                   <span className="font-mono font-bold text-[#16A36A] tabular-nums shrink-0">
-                    +{formatPointsX100(v.pointsEarned_x100)} pts
+                    +{formatPointsX100000(v.pointsEarned_x100000)} pts
                   </span>
                 </div>
               ))}
@@ -1026,10 +1298,11 @@ export const AdminDashboardView: React.FC = () => {
         <div className="space-y-6">
           <div className="glass-surface rounded-3xl p-6 space-y-4">
             <h3 className="text-base font-bold text-[#0B1F45]">Individual Reward Campaign Toggles</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
               {(
                 [
                   { key: 'quiz', label: 'Quiz Challenge' },
+                  { key: 'games', label: 'Games Arcade' },
                   { key: 'ads', label: 'Reward Video Ads' },
                   { key: 'referral', label: 'Referral Rewards' },
                   { key: 'social', label: 'Social Video Sharing' },
@@ -1071,7 +1344,7 @@ export const AdminDashboardView: React.FC = () => {
                   </div>
                   <div className="text-right font-mono tabular-nums">
                     <div className="font-bold text-[#174EA6]">
-                      {formatPointsX100(c.issuedPoints_x100)} / {formatPointsX100(c.totalBudgetPoints_x100)} pts
+                      {formatPointsX100000(c.issuedPoints_x100000)} / {formatPointsX100000(c.totalBudgetPoints_x100000)} pts
                     </div>
                     <div className={draftSettings.campaignToggles[c.type] ? 'text-[#16A36A]' : 'text-[#E34B5B]'}>
                       {draftSettings.campaignToggles[c.type] ? 'Active' : 'Paused'}
@@ -1099,7 +1372,7 @@ export const AdminDashboardView: React.FC = () => {
                   <span>{tx.description}</span>
                 </div>
                 <span className="font-mono font-bold tabular-nums">
-                  {formatPointsX100(tx.points_x100, { signed: true })} pts ({tx.status})
+                  {formatPointsX100000(tx.points_x100000, { signed: true })} pts ({tx.status})
                 </span>
               </div>
             ))}
@@ -1121,7 +1394,7 @@ export const AdminDashboardView: React.FC = () => {
                     {r.operator} · ৳{r.amountBdt} ({r.phoneNumber})
                   </div>
                   <div className="font-mono text-[#0B1F45]/60">
-                    {r.requestId} · {formatPointsX100(r.pointsRequired_x100)} pts · Status: {r.status}
+                    {r.requestId} · {formatPointsX100000(r.pointsRequired_x100000)} pts · Status: {r.status}
                   </div>
                 </div>
                 {r.status === 'pending' && (
@@ -1169,14 +1442,14 @@ export const AdminDashboardView: React.FC = () => {
                   <div>
                     <div className="font-bold text-[#0B1F45]">{g.title}</div>
                     <div className="text-[#0B1F45]/60">
-                      {g.category} · {formatPointsX100(g.pointsRequired_x100)} pts · Stock: {g.stockCount}
+                      {g.category} · {formatPointsX100000(g.pointsRequired_x100000)} pts · Stock: {g.stockCount}
                     </div>
                   </div>
                   <div className="flex items-center gap-2">
                     <button
                       type="button"
                       onClick={async () => {
-                        const res = await adminUpdateGiftCardStock(g.id, g.stockCount + 5, g.pointsRequired_x100, g.active);
+                        const res = await adminUpdateGiftCardStock(g.id, g.stockCount + 5, g.pointsRequired_x100000, g.active);
                         setFeedback({ ok: res.ok, text: res.message });
                       }}
                       className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#EAF1FC] text-[#174EA6] font-semibold"
@@ -1186,7 +1459,7 @@ export const AdminDashboardView: React.FC = () => {
                     <button
                       type="button"
                       onClick={async () => {
-                        const res = await adminUpdateGiftCardStock(g.id, g.stockCount, g.pointsRequired_x100, !g.active);
+                        const res = await adminUpdateGiftCardStock(g.id, g.stockCount, g.pointsRequired_x100000, !g.active);
                         setFeedback({ ok: res.ok, text: res.message });
                       }}
                       className="min-h-[36px] px-3 py-1.5 rounded-xl border border-[#174EA6]/20 font-semibold"

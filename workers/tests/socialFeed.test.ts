@@ -5,7 +5,7 @@ import path from 'node:path';
 import { AtomicWrite, FirestoreStore, WorkersEnv } from '../src/repositories/firestoreRest';
 import { handleApiRequest } from '../src/router';
 import {
-  CONFIRMED_DEFAULTS_X100,
+  CONFIRMED_DEFAULTS_X100000,
   getSocialVideoFeed,
   processSocialSync,
   submitSocialVideo,
@@ -127,7 +127,7 @@ const TEST_ENV: WorkersEnv = {
 async function seedSocialTestUser(db: InMemoryFirestoreStore, uid: string) {
   const now = new Date().toISOString();
   await db.setDoc('app_settings', 'global', {
-    ...CONFIRMED_DEFAULTS_X100,
+    ...CONFIRMED_DEFAULTS_X100000,
     updatedAt: now,
   });
   await db.setDoc('users', uid, {
@@ -175,7 +175,7 @@ test('2. Duplicate video submissions across URL variants and feed pages are stri
   await seedSocialTestUser(db, 'u_dup_soc');
 
   const first = await submitSocialVideo(db, 'u_dup_soc', 'https://www.youtube.com/watch?v=M7lc1UVf-VE');
-  assert.equal(first.pointsEarned_x100, 0);
+  assert.equal(first.pointsEarned_x100000, 0);
 
   // Same video via short URL must be rejected
   await assert.rejects(
@@ -198,7 +198,7 @@ test('2. Duplicate video submissions across URL variants and feed pages are stri
     creditedViews: 0,
     remainderViews: 0,
     rewardedMilestones: 0,
-    pointsEarned_x100: 0,
+    pointsEarned_x100000: 0,
     createdAt: '2026-12-07T08:00:00.000Z',
   };
   const deduped = deduplicateSocialFeed([itemA, { ...itemA, submissionId: 'alt_sub_id' }]);
@@ -234,7 +234,7 @@ test('3. Social Video Feed uses cursor-based pagination without loading all vide
       creditedViews: 0,
       remainderViews: 0,
       rewardedMilestones: 0,
-      pointsEarned_x100: 0,
+      pointsEarned_x100000: 0,
       createdAt: `2026-12-07T0${i + 1}:00:00.000Z`,
     });
   }
@@ -414,7 +414,7 @@ test('5. Social video rewards: 500 verified views = 30 pts, 0 on embed/submit, d
   await seedSocialTestUser(db, 'u_rew');
 
   const ytSub = await submitSocialVideo(db, 'u_rew', 'https://www.youtube.com/watch?v=aqz-KE-bpKQ');
-  assert.equal(ytSub.pointsEarned_x100, 0);
+  assert.equal(ytSub.pointsEarned_x100000, 0);
 
   const syncRes = await processSocialSync(db, TEST_ENV, ytSub.submissionId, 'u_rew', false, async () => ({
     verificationSupported: true,
@@ -422,7 +422,7 @@ test('5. Social video rewards: 500 verified views = 30 pts, 0 on embed/submit, d
     title: 'Blender',
     creatorName: 'Studio',
   }));
-  assert.equal(syncRes.pointsAwarded_x100, 6000); // 60.00 pts
+  assert.equal(syncRes.pointsAwarded_x100000, 6000000); // 60.00 pts
   assert.equal(syncRes.remainderViews, 250);
 
   // Disable YouTube in app_settings -> subsequent sync refuses to credit rewards
@@ -442,10 +442,10 @@ test('5. Social video rewards: 500 verified views = 30 pts, 0 on embed/submit, d
   );
   assert.equal(disabledRes.ok, false);
   assert.equal(disabledRes.verificationSupported, false);
-  assert.equal(disabledRes.pointsAwarded_x100, 0);
+  assert.equal(disabledRes.pointsAwarded_x100000, 0);
 
   const wallet = await db.getDoc('wallets', 'u_rew');
-  assert.equal(wallet?.availablePoints_x100, 6000);
+  assert.equal(wallet?.availablePoints_x100000, 6000000);
 });
 
 test('6. Adsterra safe config validation, responsive placement selection, parameter preservation, and sequential init queue', async () => {

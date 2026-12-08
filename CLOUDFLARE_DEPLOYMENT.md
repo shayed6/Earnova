@@ -1,8 +1,8 @@
 # Cloudflare Deployment & Firebase Spark Integration Guide
 
 ## 1. Architecture Summary
-- **Frontend Hosting**: Cloudflare Workers Static Assets (`wrangler.toml`) or Cloudflare Pages (`dist/` + `public/_redirects` + `public/_headers`)
-- **Backend API**: Cloudflare Workers (`workers/src/index.ts`, `workers/src/router.ts`)
+- **Frontend Hosting**: Cloudflare Workers Static Assets (`wrangler.toml` with `not_found_handling = "single-page-application"`) + `public/_headers`
+- **Backend API**: Cloudflare Workers (`workers/src/index.ts`, `workers/src/router.ts`, `run_worker_first = ["/api/*"]`)
 - **Authentication & Database**: Firebase Authentication + Cloud Firestore (**Spark Free Plan**, zero Blaze plan required)
 
 ---
