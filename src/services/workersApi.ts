@@ -1,6 +1,7 @@
 import { auth } from '../lib/firebase';
 import {
   AdRewardRecord,
+  BusStandProgress,
   CampaignToggles,
   FraudAlert,
   GameCatalogItem,
@@ -249,6 +250,20 @@ export const workersApi = {
     }),
   endGameSession: (payload: GameSlicePayload) =>
     requestWorkers<GameSliceResponse>('/api/games/session/end', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  fetchBusStandProgress: () =>
+    requestWorkers<{ progress: BusStandProgress }>('/api/games/bus-stand/progress', {
+      method: 'GET',
+    }),
+  completeBusStandLevel: (payload: {
+    level: number;
+    moves: number;
+    stars: 1 | 2 | 3;
+    score: number;
+  }) =>
+    requestWorkers<{ progress: BusStandProgress }>('/api/games/bus-stand/progress/complete', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

@@ -378,6 +378,20 @@
       },
       "required": ["uid", "dhakaDate", "activeSecondsToday", "minutesAwardedToday", "pointsAwardedToday_x100000", "remainderSeconds", "dailyCapReached", "updatedAt"]
     },
+    "GamePuzzleProgress": {
+      "title": "GamePuzzleProgress",
+      "description": "Server-validated level progression and star ratings for Bus Stand: Short Puzzle (isolated from wallet points).",
+      "type": "object",
+      "properties": {
+        "progressId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "gameId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "unlockedLevel": { "type": "integer" },
+        "completedLevels": { "type": "object" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["progressId", "userId", "gameId", "unlockedLevel", "completedLevels", "updatedAt"]
+    },
     "AppSettings": {
       "title": "AppSettings",
       "description": "Dynamic economy, rate limit, and provider settings configurable by Admin.",
@@ -494,6 +508,7 @@
     "/game_sessions/{sessionId}": { "schema": { "$ref": "#/entities/GameSession" }, "description": "Server-validated active gameplay sessions." },
     "/game_reward_ledger/{ledgerId}": { "schema": { "$ref": "#/entities/GameRewardLedger" }, "description": "Immutable Games reward ledger entries." },
     "/game_user_progress/{uid}": { "schema": { "$ref": "#/entities/GameUserProgress" }, "description": "User daily game minutes and carryover seconds." },
+    "/game_puzzle_progress/{progressId}": { "schema": { "$ref": "#/entities/GamePuzzleProgress" }, "description": "Server-validated level unlocks and star completions for Bus Stand: Short Puzzle." },
     "/video_campaigns/{campaignId}": { "schema": { "$ref": "#/entities/VideoCampaign" }, "description": "Publicly browsable video campaigns for guests and registered users." },
     "/app_settings/{settingId}": { "schema": { "$ref": "#/entities/AppSettings" }, "description": "Admin-configurable economy and provider settings." },
     "/admin_users/{uid}": { "schema": { "$ref": "#/entities/AdminUser" }, "description": "Admin role registry." },

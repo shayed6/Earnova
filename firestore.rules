@@ -238,6 +238,17 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidGamePuzzleProgress(data) {
+      return data.keys().hasAll(['progressId', 'userId', 'gameId', 'unlockedLevel', 'completedLevels', 'updatedAt'])
+        && data.keys().hasOnly(['progressId', 'userId', 'gameId', 'unlockedLevel', 'completedLevels', 'updatedAt'])
+        && isValidId(data.progressId)
+        && isValidId(data.userId)
+        && isValidId(data.gameId)
+        && data.unlockedLevel is int && data.unlockedLevel >= 1 && data.unlockedLevel <= 30
+        && data.completedLevels is map
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // 1. Users (PII isolated to owner or admin; never readable by guests)
@@ -435,6 +446,13 @@ service cloud.firestore {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
       allow list: if isAdmin();
       allow create, update: if isValidId(uid) && isAdmin() && isValidGameUserProgress(incoming());
+      allow delete: if false;
+    }
+
+    match /game_puzzle_progress/{progressId} {
+      allow get: if isValidId(progressId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create, update: if isValidId(progressId) && isAdmin() && isValidGamePuzzleProgress(incoming());
       allow delete: if false;
     }
 

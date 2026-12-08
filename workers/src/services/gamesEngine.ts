@@ -52,6 +52,21 @@ export const DEFAULT_GAMES_CATALOG = [
     featured: true,
   },
   {
+    id: 'game_bus_stand',
+    slug: 'bus-stand',
+    title: 'Bus Stand: Short Puzzle',
+    titleBn: 'বাস স্ট্যান্ড: শর্ট পাজল',
+    category: 'Parking & Traffic Puzzle',
+    categoryBn: 'পার্কিং ও ট্রাফিক পাজল',
+    description: 'Slide parked buses out of the crowded stand to clear the exit path across 30 levels.',
+    descriptionBn: 'ভিড়ের বাস স্ট্যান্ড থেকে বাসগুলো সরিয়ে ৩০টি লেভেলে লাল বাস বের করার পথ পরিষ্কার করুন।',
+    thumbnailUrl: '/src/assets/images/game_thumb_bus_stand_1796721338985.jpg',
+    status: 'playable',
+    active: true,
+    sortOrder: 2,
+    featured: true,
+  },
+  {
     id: 'game_word_puzzle',
     slug: 'word-puzzle',
     title: 'Word Sprint',
@@ -63,7 +78,7 @@ export const DEFAULT_GAMES_CATALOG = [
     thumbnailUrl: '/src/assets/images/game_thumb_word_puzzle_1796719063709.jpg',
     status: 'coming_soon',
     active: true,
-    sortOrder: 2,
+    sortOrder: 3,
   },
   {
     id: 'game_memory_match',
@@ -77,7 +92,7 @@ export const DEFAULT_GAMES_CATALOG = [
     thumbnailUrl: '/src/assets/images/game_thumb_memory_match_1796719060727.jpg',
     status: 'coming_soon',
     active: true,
-    sortOrder: 3,
+    sortOrder: 4,
   },
   {
     id: 'game_sudoku_sprint',
@@ -91,7 +106,7 @@ export const DEFAULT_GAMES_CATALOG = [
     thumbnailUrl: '/src/assets/images/game_thumb_sudoku_1796719061842.jpg',
     status: 'coming_soon',
     active: true,
-    sortOrder: 4,
+    sortOrder: 5,
   },
 ];
 
@@ -123,7 +138,16 @@ export async function getGamesCatalog(db: FirestoreStore) {
   if (!rows || rows.length === 0) {
     return DEFAULT_GAMES_CATALOG;
   }
-  return rows
+  const byId = new Map<string, Record<string, unknown>>();
+  for (const row of rows) {
+    if (row.id) byId.set(String(row.id), row);
+  }
+  for (const def of DEFAULT_GAMES_CATALOG) {
+    if (def.status === 'playable' && !byId.has(def.id)) {
+      byId.set(def.id, def);
+    }
+  }
+  return Array.from(byId.values())
     .filter((r) => r.active !== false)
     .sort((a, b) => Number(a.sortOrder ?? 99) - Number(b.sortOrder ?? 99));
 }
@@ -539,4 +563,142 @@ export async function processGameSlice(
     completedMinutesAwarded,
     idlePaused,
   };
+}
+
+export const BUS_STAND_TOTAL_LEVELS = 30;
+
+export interface BusLevelCompletionRecord {
+  level: number;
+  stars: 1 | 2 | 3;
+  bestMoves: number;
+  bestScore: number;
+  completedAt: string;
+}
+
+export interface BusStandProgressDoc {
+  progressId: string;
+  userId: string;
+  gameId: 'game_bus_stand';
+  unlockedLevel: number;
+  completedLevels: Record<string, BusLevelCompletionRecord>;
+  updatedAt: string;
+}
+
+function getBusStandProgressDocId(uid: string): string {
+  const safeUid = uid.replace(/[^a-zA-Z0-9_-]/g, '_');
+  return `${safeUid}__game_bus_stand`;
+}
+
+function normalizeBusStandProgress(
+  doc: Record<string, unknown> | null,
+  uid: string
+): BusStandProgressDoc {
+  const docId = getBusStandProgressDocId(uid);
+  const rawCompleted =
+    doc && typeof doc.completedLevels === 'object' && doc.completedLevels !== null
+      ? (doc.completedLevels as Record<string, Record<string, unknown>>)
+      : {};
+  const completedLevels: Record<string, BusLevelCompletionRecord> = {};
+  let highestCompleted = 0;
+
+  for (const [key, val] of Object.entries(rawCompleted)) {
+    const lvl = Number(val?.level ?? key);
+    if (!Number.isInteger(lvl) || lvl < 1 || lvl > BUS_STAND_TOTAL_LEVELS) continue;
+    const rawStars = Number(val?.stars ?? 1);
+    const stars: 1 | 2 | 3 = rawStars >= 3 ? 3 : rawStars === 2 ? 2 : 1;
+    completedLevels[String(lvl)] = {
+      level: lvl,
+      stars,
+      bestMoves: Math.max(1, Math.trunc(Number(val?.bestMoves ?? 1))),
+      bestScore: Math.max(0, Math.trunc(Number(val?.bestScore ?? 0))),
+      completedAt: String(val?.completedAt || new Date().toISOString()),
+    };
+    if (lvl > highestCompleted) highestCompleted = lvl;
+  }
+
+  const storedUnlocked = Math.trunc(Number(doc?.unlockedLevel ?? 1));
+  const unlockedLevel = Math.min(
+    BUS_STAND_TOTAL_LEVELS,
+    Math.max(1, storedUnlocked, highestCompleted + 1)
+  );
+
+  return {
+    progressId: docId,
+    userId: uid,
+    gameId: 'game_bus_stand',
+    unlockedLevel,
+    completedLevels,
+    updatedAt: String(doc?.updatedAt || new Date().toISOString()),
+  };
+}
+
+export async function getBusStandProgress(
+  db: FirestoreStore,
+  uid: string
+): Promise<BusStandProgressDoc> {
+  const docId = getBusStandProgressDocId(uid);
+  const doc = await db.getDoc('game_puzzle_progress', docId);
+  return normalizeBusStandProgress(doc, uid);
+}
+
+export async function saveBusStandLevelCompletion(
+  db: FirestoreStore,
+  uid: string,
+  input: {
+    level: number;
+    moves: number;
+    stars: number;
+    score: number;
+  }
+): Promise<BusStandProgressDoc> {
+  if (!Number.isInteger(input.level) || input.level < 1 || input.level > BUS_STAND_TOTAL_LEVELS) {
+    throw new Error('INVALID_PUZZLE_LEVEL');
+  }
+  if (!Number.isInteger(input.moves) || input.moves < 1 || input.moves > 1000) {
+    throw new Error('INVALID_PUZZLE_PAYLOAD');
+  }
+  if (!Number.isInteger(input.stars) || input.stars < 1 || input.stars > 3) {
+    throw new Error('INVALID_PUZZLE_PAYLOAD');
+  }
+
+  const current = await getBusStandProgress(db, uid);
+  const key = String(input.level);
+  if (input.level > current.unlockedLevel && !current.completedLevels[key]) {
+    throw new Error('LOCKED_PUZZLE_LEVEL');
+  }
+
+  const nowIso = new Date().toISOString();
+  const prev = current.completedLevels[key];
+  const nextStars = Math.max(prev?.stars ?? 1, input.stars) as 1 | 2 | 3;
+  const nextBestMoves = prev ? Math.min(prev.bestMoves, input.moves) : input.moves;
+  const nextBestScore = Math.max(prev?.bestScore ?? 0, Math.max(0, Math.trunc(Number(input.score || 0))));
+
+  const nextCompleted = {
+    ...current.completedLevels,
+    [key]: {
+      level: input.level,
+      stars: nextStars,
+      bestMoves: nextBestMoves,
+      bestScore: nextBestScore,
+      completedAt: nowIso,
+    },
+  };
+
+  const nextUnlocked = Math.min(
+    BUS_STAND_TOTAL_LEVELS,
+    Math.max(current.unlockedLevel, input.level + 1)
+  );
+
+  const nextDoc: BusStandProgressDoc = {
+    progressId: current.progressId,
+    userId: uid,
+    gameId: 'game_bus_stand',
+    unlockedLevel: nextUnlocked,
+    completedLevels: nextCompleted,
+    updatedAt: nowIso,
+  };
+
+  // Puzzle stars and level unlocks stay strictly isolated from wallet points / wallet_transactions.
+  await db.setDoc('game_puzzle_progress', current.progressId, nextDoc as unknown as Record<string, unknown>);
+  return nextDoc;
 }

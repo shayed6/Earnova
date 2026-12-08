@@ -3,11 +3,9 @@ import {
   ArrowLeft,
   CheckCircle2,
   Clock,
-  Gamepad2,
   Lock,
   PauseCircle,
   Play,
-  Sparkles,
   Trophy,
   Zap,
 } from 'lucide-react';
@@ -15,6 +13,7 @@ import { useLanguage } from '../context/LanguageContext';
 import { useRewards } from '../context/RewardsContext';
 import { formatPointsX100000 } from '../utils/points';
 import { Game2048 } from './Game2048';
+import { BusStandGame } from './busStand/BusStandGame';
 import { GamesAdSlot } from './GamesAdSlot';
 
 function formatSecondsCompact(totalSeconds: number): string {
@@ -32,7 +31,8 @@ export const GamesView: React.FC = () => {
     gameSettings,
     gameProgress,
     gameLedger,
-    openAuthModal,
+    busStandProgress,
+    completeBusStandLevel,
     startGameSession,
     sendGameSlice,
   } = useRewards();
@@ -298,6 +298,9 @@ export const GamesView: React.FC = () => {
   const handlePauseChange = useCallback(
     (paused: boolean) => {
       setIsUserPaused(paused);
+      if (!paused) {
+        setIsGameOver(false);
+      }
       const sid = sessionIdRef.current;
       if (!sid || permissions.isGuest) return;
       sendGameSlice(paused ? 'pause' : 'resume', {
@@ -308,7 +311,7 @@ export const GamesView: React.FC = () => {
         isVisible: document.visibilityState !== 'hidden',
         isFocused: document.hasFocus(),
         isPaused: paused,
-        isGameOver,
+        isGameOver: paused ? isGameOver : false,
         isShowingAd: isAdShowing,
       }).catch(() => undefined);
     },
@@ -343,60 +346,8 @@ export const GamesView: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
-      <div className="glass-surface rounded-3xl p-6 sm:p-8 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div className="space-y-1.5">
-          <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#174EA6]">
-            <Gamepad2 className="w-4 h-4" />
-            <span>{t.games.earnRateBadge}</span>
-          </div>
-          <h2 className="text-2xl sm:text-3xl font-extrabold text-[#0B1F45] tracking-tight">
-            {t.games.title}
-          </h2>
-          <p className="text-sm text-[#0B1F45]/75 max-w-2xl">{t.games.subtitle}</p>
-        </div>
-
-        {activeGame && (
-          <button
-            type="button"
-            onClick={handleBackToLibrary}
-            className="min-h-[42px] px-4 py-2 rounded-xl bg-white border border-[#174EA6]/20 hover:bg-[#EAF1FC] text-xs font-semibold text-[#0B1F45] inline-flex items-center gap-2 self-start lg:self-auto"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            {t.games.backToLibraryBtn}
-          </button>
-        )}
-      </div>
-
-      {/* Guest Conversion Banner OR Registered Daily Games Progress */}
-      {permissions.isGuest ? (
-        <div className="glass-surface rounded-3xl p-6 border border-[#2878F0]/25 bg-gradient-to-r from-[#EAF1FC] to-white flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <div className="inline-flex items-center gap-1.5 text-xs font-bold text-[#174EA6]">
-              <Sparkles className="w-4 h-4 text-[#F5A623]" />
-              <span>{t.common.guestBadge}</span>
-            </div>
-            <p className="text-base font-bold text-[#0B1F45]">{t.games.guestCta}</p>
-            <p className="text-xs text-[#0B1F45]/70">{t.games.guestPlayNote}</p>
-          </div>
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => openAuthModal('register', '/games')}
-              className="min-h-[42px] px-5 py-2 rounded-xl glossy-primary-btn text-white text-xs font-bold"
-            >
-              {t.common.signUp}
-            </button>
-            <button
-              type="button"
-              onClick={() => openAuthModal('login', '/games')}
-              className="min-h-[42px] px-4 py-2 rounded-xl bg-white border border-[#174EA6]/20 text-xs font-semibold text-[#0B1F45] hover:bg-[#EAF1FC]"
-            >
-              {t.common.signIn}
-            </button>
-          </div>
-        </div>
-      ) : (
+      {/* Registered Daily Games Progress */}
+      {!permissions.isGuest && (
         <div className="glass-surface rounded-3xl p-6 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
@@ -476,13 +427,23 @@ export const GamesView: React.FC = () => {
         <div className="glass-surface rounded-3xl p-5 sm:p-8 space-y-5">
           {/* Live Status Bar */}
           <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-[#174EA6]/10">
-            <div>
-              <h3 className="text-xl font-extrabold text-[#0B1F45]">
-                {language === 'bn' ? activeGame.titleBn : activeGame.title}
-              </h3>
-              <p className="text-xs text-[#0B1F45]/65">
-                {language === 'bn' ? activeGame.categoryBn : activeGame.category}
-              </p>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={handleBackToLibrary}
+                className="min-h-[38px] px-3 py-1.5 rounded-xl bg-white border border-[#174EA6]/20 hover:bg-[#EAF1FC] text-xs font-semibold text-[#0B1F45] inline-flex items-center gap-1.5"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" />
+                {t.games.backToLibraryBtn}
+              </button>
+              <div>
+                <h3 className="text-xl font-extrabold text-[#0B1F45]">
+                  {language === 'bn' ? activeGame.titleBn : activeGame.title}
+                </h3>
+                <p className="text-xs text-[#0B1F45]/65">
+                  {language === 'bn' ? activeGame.categoryBn : activeGame.category}
+                </p>
+              </div>
             </div>
 
             {!permissions.isGuest && (
@@ -530,6 +491,25 @@ export const GamesView: React.FC = () => {
               onValidMove={handleValidMove}
               onPauseChange={handlePauseChange}
               onNewGame={handleNewGame}
+              betweenSessionsAd={
+                <GamesAdSlot
+                  settings={gameSettings}
+                  placement="between_sessions"
+                  onAdVisibilityChange={setIsAdShowing}
+                />
+              }
+            />
+          ) : activeGame.slug === 'bus-stand' ? (
+            <BusStandGame
+              progress={busStandProgress}
+              isGuest={permissions.isGuest}
+              isPausedExternally={!isVisible || !isFocused}
+              dailyMinutesPlayed={gameProgress.minutesAwardedToday}
+              dailyMinutesLimit={gameProgress.dailyLimitMinutes}
+              rewardsActive={rewardsActive}
+              onValidMove={handleValidMove}
+              onPauseChange={handlePauseChange}
+              onLevelComplete={completeBusStandLevel}
               betweenSessionsAd={
                 <GamesAdSlot
                   settings={gameSettings}
@@ -632,28 +612,38 @@ export const GamesView: React.FC = () => {
 
           {gameLedger.length === 0 ? (
             <p className="text-xs text-[#0B1F45]/60 py-4 text-center">
-              Play 2048 for at least 60 verified active seconds to record your first 0.025 pt game reward.
+              Play 2048 or Bus Stand: Short Puzzle for at least 60 verified active seconds to record your first 0.025 pt game reward.
             </p>
           ) : (
             <div className="divide-y divide-[#174EA6]/10">
-              {gameLedger.slice(0, 10).map((entry) => (
-                <div
-                  key={entry.ledgerId}
-                  className="py-2.5 flex items-center justify-between gap-3 text-xs"
-                >
-                  <div>
-                    <div className="font-semibold text-[#0B1F45]">
-                      2048 Classic · {entry.minutesAwarded} active min
+              {gameLedger.slice(0, 10).map((entry) => {
+                const matchedGame = gamesCatalog.find((g) => g.id === entry.gameId);
+                const gameTitle = matchedGame
+                  ? language === 'bn'
+                    ? matchedGame.titleBn
+                    : matchedGame.title
+                  : entry.gameId === 'game_bus_stand'
+                    ? 'Bus Stand: Short Puzzle'
+                    : '2048 Classic';
+                return (
+                  <div
+                    key={entry.ledgerId}
+                    className="py-2.5 flex items-center justify-between gap-3 text-xs"
+                  >
+                    <div>
+                      <div className="font-semibold text-[#0B1F45]">
+                        {gameTitle} · {entry.minutesAwarded} active min
+                      </div>
+                      <div className="text-[11px] text-[#0B1F45]/55">
+                        {entry.dhakaDate} · {new Date(entry.createdAt).toLocaleTimeString()}
+                      </div>
                     </div>
-                    <div className="text-[11px] text-[#0B1F45]/55">
-                      {entry.dhakaDate} · {new Date(entry.createdAt).toLocaleTimeString()}
+                    <div className="font-mono font-bold text-[#16A34A] tabular-nums">
+                      +{formatPointsX100000(entry.pointsAwarded_x100000)} pts
                     </div>
                   </div>
-                  <div className="font-mono font-bold text-[#16A34A] tabular-nums">
-                    +{formatPointsX100000(entry.pointsAwarded_x100000)} pts
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

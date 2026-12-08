@@ -27,10 +27,12 @@ import {
 import {
   DEFAULT_GAME_SETTINGS,
   DEFAULT_GAMES_CATALOG,
+  getBusStandProgress,
   getGamesCatalog,
   getGameSettings,
   getGamesSummary,
   processGameSlice,
+  saveBusStandLevelCompletion,
   startGameSession,
 } from './services/gamesEngine';
 
@@ -597,6 +599,27 @@ export async function handleApiRequest(
         db.queryByUser('game_sessions', 'userId', authUser.uid, limit),
       ]);
       return jsonResponse({ ok: true, ledger, sessions }, 200, corsOrigin);
+    }
+
+    if (path === '/api/games/bus-stand/progress' && method === 'GET') {
+      const progress = await getBusStandProgress(db, authUser.uid);
+      return jsonResponse({ ok: true, progress }, 200, corsOrigin);
+    }
+
+    if (path === '/api/games/bus-stand/progress/complete' && method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as {
+        level?: number;
+        moves?: number;
+        stars?: number;
+        score?: number;
+      };
+      const progress = await saveBusStandLevelCompletion(db, authUser.uid, {
+        level: Number(body.level),
+        moves: Number(body.moves),
+        stars: Number(body.stars),
+        score: Number(body.score ?? 0),
+      });
+      return jsonResponse({ ok: true, progress }, 200, corsOrigin);
     }
 
     // 9. Rewards Catalog & Redemptions
@@ -1609,6 +1632,8 @@ export async function handleApiRequest(
       message === 'GAME_SESSION_NOT_FOUND' ||
       message === 'GAME_SESSION_ENDED' ||
       message === 'STALE_GAME_EVENT' ||
+      message === 'INVALID_PUZZLE_LEVEL' ||
+      message === 'INVALID_PUZZLE_PAYLOAD' ||
       message === 'INVALID_REFERRAL_CODE' ||
       message === 'REFERRAL_CODE_NOT_FOUND' ||
       message === 'REFERRAL_ALREADY_BOUND' ||
@@ -1622,7 +1647,7 @@ export async function handleApiRequest(
       message === 'CAMPAIGN_DISABLED' ||
       message.startsWith('INVALID_SETTING_')
         ? 400
-        : message === 'ACCOUNT_SUSPENDED' || message === 'FORBIDDEN'
+        : message === 'ACCOUNT_SUSPENDED' || message === 'FORBIDDEN' || message === 'LOCKED_PUZZLE_LEVEL'
           ? 403
           : 500;
     return jsonResponse({ ok: false, error: message }, status, corsOrigin);

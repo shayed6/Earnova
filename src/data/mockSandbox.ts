@@ -74,6 +74,21 @@ export const INITIAL_GAMES_CATALOG: GameCatalogItem[] = [
     featured: true,
   },
   {
+    id: 'game_bus_stand',
+    slug: 'bus-stand',
+    title: 'Bus Stand: Short Puzzle',
+    titleBn: 'বাস স্ট্যান্ড: শর্ট পাজল',
+    category: 'Parking & Traffic Puzzle',
+    categoryBn: 'পার্কিং ও ট্রাফিক পাজল',
+    description: 'Slide parked buses out of the crowded stand to clear the exit path across 30 levels.',
+    descriptionBn: 'ভিড়ের বাস স্ট্যান্ড থেকে বাসগুলো সরিয়ে ৩০টি লেভেলে লাল বাস বের করার পথ পরিষ্কার করুন।',
+    thumbnailUrl: '/src/assets/images/game_thumb_bus_stand_1796721338985.jpg',
+    status: 'playable',
+    active: true,
+    sortOrder: 2,
+    featured: true,
+  },
+  {
     id: 'game_word_puzzle',
     slug: 'word-puzzle',
     title: 'Word Sprint',
@@ -85,7 +100,7 @@ export const INITIAL_GAMES_CATALOG: GameCatalogItem[] = [
     thumbnailUrl: '/src/assets/images/game_thumb_word_puzzle_1796719063709.jpg',
     status: 'coming_soon',
     active: true,
-    sortOrder: 2,
+    sortOrder: 3,
   },
   {
     id: 'game_memory_match',
@@ -99,7 +114,7 @@ export const INITIAL_GAMES_CATALOG: GameCatalogItem[] = [
     thumbnailUrl: '/src/assets/images/game_thumb_memory_match_1796719060727.jpg',
     status: 'coming_soon',
     active: true,
-    sortOrder: 3,
+    sortOrder: 4,
   },
   {
     id: 'game_sudoku_sprint',
@@ -113,7 +128,7 @@ export const INITIAL_GAMES_CATALOG: GameCatalogItem[] = [
     thumbnailUrl: '/src/assets/images/game_thumb_sudoku_1796719061842.jpg',
     status: 'coming_soon',
     active: true,
-    sortOrder: 4,
+    sortOrder: 5,
   },
 ];
 

@@ -465,3 +465,5 @@ export interface GamesDashboardSummary {
   games: GameCatalogItem[];
   recentLedger: GameRewardLedgerEntry[];
 }
+
+export type { BusLevelCompletion, BusStandProgress } from '../games/busStand/busStandEngine';

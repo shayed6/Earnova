@@ -45,6 +45,7 @@ import {
   AdRewardRecord,
   AdStatusSummary,
   AppSettings,
+  BusStandProgress,
   DailyCheckin,
   FraudAlert,
   GameCatalogItem,
@@ -71,6 +72,7 @@ import {
   Wallet,
   WalletTransaction,
 } from '../types/rewards';
+import { EMPTY_BUS_STAND_PROGRESS } from '../games/busStand/busStandEngine';
 import {
   EMPTY_GAME_PROGRESS,
   EMPTY_WALLET,
@@ -159,6 +161,7 @@ interface RewardsContextValue {
   gameSettings: GameSettings;
   gameProgress: GameUserProgress;
   gameLedger: GameRewardLedgerEntry[];
+  busStandProgress: BusStandProgress;
   adminGameSessions: GameSessionRecord[];
   recharges: RechargeRequest[];
   giftCards: GiftCardProduct[];
@@ -220,6 +223,13 @@ interface RewardsContextValue {
 
   // Games Actions
   refreshGamesSummary: () => Promise<void>;
+  refreshBusStandProgress: () => Promise<void>;
+  completeBusStandLevel: (payload: {
+    level: number;
+    moves: number;
+    stars: 1 | 2 | 3;
+    score: number;
+  }) => Promise<void>;
   startGameSession: (
     gameId: string
   ) => Promise<{ ok: boolean; session?: GameSessionRecord; rewardsActive?: boolean; message?: string }>;
@@ -393,6 +403,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [gameSettings, setGameSettings] = useState<GameSettings>(INITIAL_GAME_SETTINGS);
   const [gameProgress, setGameProgress] = useState<GameUserProgress>(EMPTY_GAME_PROGRESS);
   const [gameLedger, setGameLedger] = useState<GameRewardLedgerEntry[]>([]);
+  const [busStandProgress, setBusStandProgress] = useState<BusStandProgress>(EMPTY_BUS_STAND_PROGRESS);
   const [adminGameSessions, setAdminGameSessions] = useState<GameSessionRecord[]>([]);
   const sandboxGameStateRef = useRef<{
     session: GameSessionRecord | null;
@@ -538,6 +549,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setRemoteAdStatus(null);
     setGameProgress({ ...EMPTY_GAME_PROGRESS, dhakaDate: getDhakaDateString() });
     setGameLedger([]);
+    setBusStandProgress({ ...EMPTY_BUS_STAND_PROGRESS });
     setAdminGameSessions([]);
     sandboxGameStateRef.current = { session: null, lastAccountedMs: 0, lastInteractionMs: 0 };
     setRemoteAnalytics(null);
@@ -616,9 +628,17 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
       }
       if (!gamesSnap.empty) {
-        const items = gamesSnap.docs
-          .map((d) => d.data() as GameCatalogItem)
-          .sort((a, b) => (a.sortOrder ?? 99) - (b.sortOrder ?? 99));
+        const byId = new Map<string, GameCatalogItem>();
+        for (const d of gamesSnap.docs) {
+          const item = d.data() as GameCatalogItem;
+          if (item.id) byId.set(item.id, item);
+        }
+        for (const def of INITIAL_GAMES_CATALOG) {
+          if (def.status === 'playable' && !byId.has(def.id)) {
+            byId.set(def.id, def);
+          }
+        }
+        const items = Array.from(byId.values()).sort((a, b) => (a.sortOrder ?? 99) - (b.sortOrder ?? 99));
         setGamesCatalog(items);
       }
       if (gameSettingsSnap.exists()) {
@@ -661,6 +681,21 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setGameSettings({ ...INITIAL_GAME_SETTINGS });
     setGameProgress({ ...SANDBOX_GAME_PROGRESS });
     setGameLedger([...SANDBOX_GAME_LEDGER]);
+    try {
+      const savedBus = localStorage.getItem('rewardly_sandbox_bus_stand_progress');
+      if (savedBus) {
+        const parsed = JSON.parse(savedBus) as BusStandProgress;
+        if (typeof parsed?.unlockedLevel === 'number' && parsed?.completedLevels) {
+          setBusStandProgress(parsed);
+        } else {
+          setBusStandProgress({ ...EMPTY_BUS_STAND_PROGRESS });
+        }
+      } else {
+        setBusStandProgress({ ...EMPTY_BUS_STAND_PROGRESS });
+      }
+    } catch {
+      setBusStandProgress({ ...EMPTY_BUS_STAND_PROGRESS });
+    }
     setAdminGameSessions([]);
     setRemoteAnalytics(null);
     setRecharges([...SANDBOX_RECHARGES]);
@@ -967,9 +1002,10 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
 
       try {
-        const [remoteStatus, gamesSummary] = await Promise.all([
+        const [remoteStatus, gamesSummary, busProgressRes] = await Promise.all([
           workersApi.getAdStatus(),
           workersApi.fetchGamesRewardsSummary(),
+          workersApi.fetchBusStandProgress().catch(() => null),
         ]);
         setRemoteAdStatus({
           completedToday: remoteStatus.videosCompletedToday,
@@ -988,6 +1024,9 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setGameProgress(gamesSummary.progress);
         setGamesCatalog(gamesSummary.games);
         setGameLedger(gamesSummary.recentLedger);
+        if (busProgressRes?.progress) {
+          setBusStandProgress(busProgressRes.progress);
+        }
       } catch {
         // Workers optional when mounted separately
       }
@@ -1841,6 +1880,63 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, [mode]);
 
+  const refreshBusStandProgress = useCallback(async () => {
+    if (mode !== 'firebase' || !auth.currentUser) return;
+    try {
+      const res = await workersApi.fetchBusStandProgress();
+      setBusStandProgress(res.progress);
+    } catch {
+      // Ignore transient offline errors
+    }
+  }, [mode]);
+
+  const completeBusStandLevel = useCallback(
+    async (payload: { level: number; moves: number; stars: 1 | 2 | 3; score: number }) => {
+      if (mode === 'firebase' && auth.currentUser) {
+        try {
+          const res = await workersApi.completeBusStandLevel(payload);
+          setBusStandProgress(res.progress);
+          return;
+        } catch {
+          // Do not spoof completion if locked/rejected by backend
+          return;
+        }
+      }
+
+      setBusStandProgress((prev) => {
+        const key = String(payload.level);
+        if (payload.level > prev.unlockedLevel && !prev.completedLevels[key]) {
+          return prev;
+        }
+        const nowIso = new Date().toISOString();
+        const existing = prev.completedLevels[key];
+        const next: BusStandProgress = {
+          unlockedLevel: Math.min(30, Math.max(prev.unlockedLevel, payload.level + 1)),
+          completedLevels: {
+            ...prev.completedLevels,
+            [key]: {
+              level: payload.level,
+              stars: Math.max(existing?.stars ?? 1, payload.stars) as 1 | 2 | 3,
+              bestMoves: existing ? Math.min(existing.bestMoves, payload.moves) : payload.moves,
+              bestScore: Math.max(existing?.bestScore ?? 0, payload.score),
+              completedAt: nowIso,
+            },
+          },
+          updatedAt: nowIso,
+        };
+        if (mode === 'sandbox') {
+          try {
+            localStorage.setItem('rewardly_sandbox_bus_stand_progress', JSON.stringify(next));
+          } catch {
+            // Ignore storage quota errors
+          }
+        }
+        return next;
+      });
+    },
+    [mode]
+  );
+
   const startGameSession = useCallback(
     async (
       gameId: string
@@ -2043,7 +2139,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
             source: `games_${updatedSession.gameId}`,
             referenceId: updatedSession.sessionId,
             idempotencyKey: `game_${updatedSession.sessionId}_${calc.newMinutesAwardedToday}`,
-            description: `2048 Classic active gameplay reward (${calc.completedMinutesAwarded} verified min · +${formatPointsX100000(calc.pointsAwarded_x100000)} pts)`,
+            description: `${gamesCatalog.find((g) => g.id === updatedSession.gameId)?.title || 'Games Arcade'} active gameplay reward (${calc.completedMinutesAwarded} verified min · +${formatPointsX100000(calc.pointsAwarded_x100000)} pts)`,
             metadata: { gameId: updatedSession.gameId, minutesAwarded: calc.completedMinutesAwarded },
             createdAt: nowIso,
           },
@@ -2631,6 +2727,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         gameSettings,
         gameProgress,
         gameLedger,
+        busStandProgress,
         adminGameSessions,
         recharges,
         giftCards,
@@ -2672,6 +2769,8 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         syncSocialVideo,
         loadSocialFeedPage,
         refreshGamesSummary,
+        refreshBusStandProgress,
+        completeBusStandLevel,
         startGameSession,
         sendGameSlice,
         requestMobileRecharge,
