@@ -743,9 +743,14 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
           };
         } else {
           const refCode = generateReferralCode(uid);
+          const safeName = (
+            fbUser.displayName ||
+            fbUser.email?.split('@')[0] ||
+            'RewardlyMember'
+          ).slice(0, 80);
           await setDoc(userRef, {
             uid,
-            displayName: fbUser.displayName || fbUser.email?.split('@')[0] || 'RewardlyMember',
+            displayName: safeName,
             email: fbUser.email || '',
             phone: '',
             country: 'Bangladesh',
@@ -760,7 +765,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
           });
           profileData = {
             uid,
-            displayName: fbUser.displayName || 'RewardlyMember',
+            displayName: safeName,
             email: fbUser.email || '',
             phone: '',
             country: 'Bangladesh',
@@ -778,6 +783,9 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         if (!fbUser.emailVerified) {
           try {
             await fbUser.reload();
+            if (auth.currentUser?.emailVerified) {
+              await auth.currentUser.getIdToken(true);
+            }
           } catch {
             // Keep existing verification state if reload is temporarily offline
           }
@@ -807,19 +815,21 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
             }
             profileData.isAdmin = false;
             setAdminSessionAuthTime(null);
-            if (
-              msg.includes('UNAUTHORIZED_ACCESS') ||
-              msg.includes('Forbidden') ||
-              msg.includes('Admin access is not configured')
-            ) {
+            if (msg.includes('UNAUTHORIZED_ACCESS') || msg.includes('Forbidden')) {
               setAdminVerificationError(null);
+            } else if (msg.includes('Admin access is not configured')) {
+              setAdminVerificationError(
+                'Cloudflare Worker secret ADMIN_EMAIL is not configured yet on earnova.'
+              );
             } else {
               setAdminVerificationError(mapServerError(msg || 'Unable to verify admin session.'));
             }
           }
         } else {
           setAdminSessionAuthTime(null);
-          setAdminVerificationError(null);
+          setAdminVerificationError(
+            'Email address is not verified yet. Verify your email or sign in with Google to activate admin verification.'
+          );
         }
         setUser(profileData);
         setMode('firebase');

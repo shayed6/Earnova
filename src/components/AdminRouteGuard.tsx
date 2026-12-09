@@ -12,9 +12,12 @@ export const AdminRouteGuard: React.FC = () => {
     authChecking,
     permissions,
     mode,
+    firebaseUser,
     adminVerificationError,
+    resendVerificationEmail,
     exitToAuth,
   } = useRewards();
+  const [verifyFeedback, setVerifyFeedback] = React.useState<string | null>(null);
 
   useEffect(() => {
     const existing = document.querySelector('meta[name="robots"]');
@@ -95,8 +98,25 @@ export const AdminRouteGuard: React.FC = () => {
                 {adminVerificationError}
               </p>
             )}
+            {verifyFeedback && (
+              <p className="text-[11px] text-[#174EA6] bg-[#EAF1FC] border border-[#174EA6]/20 rounded-xl px-3 py-2 mt-2">
+                {verifyFeedback}
+              </p>
+            )}
           </div>
           <div className="space-y-2.5 pt-1">
+            {firebaseUser && !firebaseUser.emailVerified && (
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await resendVerificationEmail();
+                  setVerifyFeedback(res.message);
+                }}
+                className="w-full min-h-[40px] rounded-xl bg-[#EAF1FC] hover:bg-[#dbe8fb] text-xs font-semibold text-[#174EA6] inline-flex items-center justify-center gap-2"
+              >
+                Resend Verification Email
+              </button>
+            )}
             <Link
               to="/dashboard"
               className="w-full min-h-[44px] rounded-xl glossy-primary-btn text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
