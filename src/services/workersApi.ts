@@ -10,6 +10,15 @@ import {
   GameSettings,
   GameUserProgress,
   LeaderboardEntry,
+  LiveTvAdvertisement,
+  LiveTvAnalyticsSummary,
+  LiveTvCategory,
+  LiveTvChannel,
+  LiveTvDeviceType,
+  LiveTvGlobalSettings,
+  LiveTvPlaybackEvent,
+  LiveTvPlaybackEventType,
+  LiveTvAdPlacementId,
   PublicVideoCampaign,
   QuizAttempt,
   ReferralRecord,
@@ -17,7 +26,19 @@ import {
   SocialViewSnapshot,
 } from '../types/rewards';
 
-const API_BASE = (import.meta.env.VITE_WORKERS_API_URL || '').replace(/\/$/, '');
+const DEFAULT_WORKERS_API_URL = 'https://earnova.quizze.workers.dev';
+
+function resolveWorkersApiBase(): string {
+  const configured = (import.meta.env?.VITE_WORKERS_API_URL || '').trim().replace(/\/$/, '');
+  if (configured) return configured;
+  if (typeof window !== 'undefined') {
+    const host = window.location.hostname.toLowerCase();
+    if (host === 'earnova.quizze.workers.dev') {
+      return '';
+    }
+  }
+  return DEFAULT_WORKERS_API_URL;
+}
 
 async function parseWorkersResponse<T>(res: Response): Promise<T> {
   const contentType = res.headers.get('content-type') || '';
@@ -33,13 +54,17 @@ async function parseWorkersResponse<T>(res: Response): Promise<T> {
     if (res.status === 403) {
       throw new Error(data.error || 'UNAUTHORIZED_ACCESS');
     }
+    if (res.status === 404) {
+      throw new Error(data.error || 'ENDPOINT_NOT_FOUND');
+    }
     throw new Error(data.error || `API request failed (${res.status})`);
   }
   return data;
 }
 
 async function requestWorkersPublic<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, {
+  const apiBase = resolveWorkersApiBase();
+  const res = await fetch(`${apiBase}${path}`, {
     ...init,
     headers: {
       'Content-Type': 'application/json',
@@ -52,20 +77,67 @@ async function requestWorkersPublic<T>(path: string, init: RequestInit = {}): Pr
 async function requestWorkers<T>(path: string, init: RequestInit = {}): Promise<T> {
   const user = auth.currentUser;
   if (!user) {
-    throw new Error('Authentication required for Cloudflare Workers API.');
+    throw new Error('SESSION_EXPIRED');
   }
 
-  const idToken = await user.getIdToken();
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${idToken}`,
-      ...(init.headers || {}),
-    },
-  });
+  const apiBase = resolveWorkersApiBase();
+  const sendWithToken = async (token: string) =>
+    fetch(`${apiBase}${path}`, {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        ...(init.headers || {}),
+      },
+    });
+
+  let idToken = await user.getIdToken();
+  let res = await sendWithToken(idToken);
+
+  if (res.status === 401) {
+    idToken = await user.getIdToken(true);
+    res = await sendWithToken(idToken);
+  }
 
   return parseWorkersResponse<T>(res);
+}
+
+async function fetchAdminMe(): Promise<{
+  ok: boolean;
+  isAdmin: boolean;
+  authorized: boolean;
+  authTime: number;
+}> {
+  try {
+    const res = await requestWorkers<{
+      ok: boolean;
+      isAdmin?: boolean;
+      authorized?: boolean;
+      authTime: number;
+    }>('/api/admin/me', { method: 'GET' });
+    return {
+      ok: Boolean(res.ok),
+      isAdmin: Boolean(res.isAdmin ?? res.authorized),
+      authorized: Boolean(res.authorized ?? res.isAdmin),
+      authTime: res.authTime,
+    };
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : '';
+    if (msg === 'ENDPOINT_NOT_FOUND') {
+      const legacy = await requestWorkers<{
+        ok: boolean;
+        authorized: boolean;
+        authTime: number;
+      }>('/api/admin/session', { method: 'GET' });
+      return {
+        ok: Boolean(legacy.ok),
+        isAdmin: Boolean(legacy.authorized),
+        authorized: Boolean(legacy.authorized),
+        authTime: legacy.authTime,
+      };
+    }
+    throw err;
+  }
 }
 
 export interface GameSlicePayload {
@@ -102,6 +174,40 @@ export const workersApi = {
   fetchGamesCatalog: () =>
     requestWorkersPublic<{ games: GameCatalogItem[]; settings: GameSettings }>('/api/games/list', {
       method: 'GET',
+    }),
+  fetchLiveTvCatalog: (params?: { category?: string; search?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.category && params.category !== 'all') qs.set('category', params.category);
+    if (params?.search) qs.set('search', params.search);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    return requestWorkersPublic<{
+      channels: LiveTvChannel[];
+      categories: LiveTvCategory[];
+      advertisements: LiveTvAdvertisement[];
+      settings: LiveTvGlobalSettings;
+    }>(`/api/tv/channels${suffix}`, { method: 'GET' });
+  },
+  fetchLiveTvCategories: () =>
+    requestWorkersPublic<{ categories: LiveTvCategory[]; settings: LiveTvGlobalSettings }>('/api/tv/categories', {
+      method: 'GET',
+    }),
+  fetchLiveTvFeatured: () =>
+    requestWorkersPublic<{ channels: LiveTvChannel[] }>('/api/tv/featured', { method: 'GET' }),
+  fetchLiveTvChannelById: (channelId: string) =>
+    requestWorkersPublic<{ channel: LiveTvChannel }>(`/api/tv/channels/${encodeURIComponent(channelId)}`, {
+      method: 'GET',
+    }),
+  recordLiveTvEvent: (payload: {
+    channelId: string;
+    deviceType: LiveTvDeviceType;
+    eventType: LiveTvPlaybackEventType;
+    placementId?: LiveTvAdPlacementId;
+    errorReason?: string;
+    sessionId: string;
+  }) =>
+    requestWorkersPublic<{ eventId: string }>('/api/tv/events', {
+      method: 'POST',
+      body: JSON.stringify(payload),
     }),
   checkGuestQuiz: (questionId: string, selectedIndex: number, durationMs: number) =>
     requestWorkersPublic<{
@@ -280,10 +386,8 @@ export const workersApi = {
     }),
 
   // Single-Owner Private Admin Endpoints
-  verifyAdminSession: () =>
-    requestWorkers<{ ok: boolean; authorized: boolean; authTime: number }>('/api/admin/session', {
-      method: 'GET',
-    }),
+  getAdminMe: fetchAdminMe,
+  verifyAdminSession: fetchAdminMe,
   getAdminOverview: () =>
     requestWorkers<{
       users: Array<{
@@ -435,5 +539,49 @@ export const workersApi = {
     requestWorkers<{ message: string }>('/api/admin/seed', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+
+  // Single-Owner Private Admin Live TV Endpoints
+  adminGetTvOverview: () =>
+    requestWorkers<{
+      channels: LiveTvChannel[];
+      categories: LiveTvCategory[];
+      advertisements: LiveTvAdvertisement[];
+      settings: LiveTvGlobalSettings;
+      analytics: LiveTvAnalyticsSummary;
+      recentEvents: LiveTvPlaybackEvent[];
+    }>('/api/admin/tv/overview', { method: 'GET' }),
+  adminCreateTvChannel: (payload: Partial<LiveTvChannel>) =>
+    requestWorkers<{ channel: LiveTvChannel }>('/api/admin/tv/channels', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  adminUpdateTvChannel: (channelId: string, payload: Partial<LiveTvChannel>) =>
+    requestWorkers<{ channel: LiveTvChannel }>(`/api/admin/tv/channels/${encodeURIComponent(channelId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  adminDeleteTvChannel: (channelId: string) =>
+    requestWorkers<{ channelId: string }>(`/api/admin/tv/channels/${encodeURIComponent(channelId)}`, {
+      method: 'DELETE',
+    }),
+  adminVerifyTvChannel: (channelId: string) =>
+    requestWorkers<{
+      channel: LiveTvChannel;
+      reachable: boolean;
+      httpStatus: number | null;
+      note: string;
+    }>(`/api/admin/tv/channels/${encodeURIComponent(channelId)}/verify`, {
+      method: 'POST',
+    }),
+  adminUpdateTvSettings: (payload: Partial<LiveTvGlobalSettings>) =>
+    requestWorkers<{ settings: LiveTvGlobalSettings }>('/api/admin/tv/settings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  adminUpdateTvAdvertisements: (advertisements: LiveTvAdvertisement[]) =>
+    requestWorkers<{ advertisements: LiveTvAdvertisement[] }>('/api/admin/tv/advertisements', {
+      method: 'PUT',
+      body: JSON.stringify({ advertisements }),
     }),
 };

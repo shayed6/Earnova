@@ -27,6 +27,7 @@ import {
   resolveEffectiveBdtPer100Pts,
   toPointsX100000,
 } from '../utils/points';
+import { AdminLiveTvPanel } from './liveTv/AdminLiveTvPanel';
 
 type AdminSection =
   | 'overview'
@@ -44,6 +45,8 @@ type AdminSection =
   | 'fraud'
   | 'reports'
   | 'notifications'
+  | 'leaderboard'
+  | 'live_tv'
   | 'settings';
 
 const BREAKDOWN_LABELS: Array<{ key: string; label: string }> = [
@@ -81,6 +84,7 @@ export const AdminDashboardView: React.FC = () => {
     fraudAlerts,
     auditLogs,
     notifications,
+    leaderboard,
     adminAnalytics,
     adminUsersList,
     adminSessionAuthTime,
@@ -158,7 +162,7 @@ export const AdminDashboardView: React.FC = () => {
   const [notifType, setNotifType] = useState<'reward' | 'redemption' | 'system' | 'security'>('system');
 
   if (!user?.isAdmin) {
-    return <Navigate to="/" replace />;
+    return <Navigate to="/dashboard" replace />;
   }
 
   const totalGiftStock = giftCards.reduce((sum, g) => sum + g.stockCount, 0);
@@ -186,6 +190,8 @@ export const AdminDashboardView: React.FC = () => {
     { id: 'reports', label: '13. Reports' },
     { id: 'notifications', label: '14. Audit & Alerts' },
     { id: 'settings', label: '15. Economy' },
+    { id: 'leaderboard', label: '16. Leaderboard' },
+    { id: 'live_tv', label: '17. Live TV' },
   ];
 
   const handleSaveSettings = async (e?: React.FormEvent, customNext?: AppSettings) => {
@@ -1650,6 +1656,57 @@ export const AdminDashboardView: React.FC = () => {
           </div>
         </div>
       )}
+
+      {/* 16. Leaderboard Management */}
+      {section === 'leaderboard' && (
+        <div className="space-y-6">
+          <div className="glass-surface rounded-3xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div>
+              <h3 className="text-base font-bold text-[#0B1F45]">Weekly Leaderboard Management</h3>
+              <p className="text-xs text-[#0B1F45]/65 mt-1">
+                Live Firestore snapshot (`leaderboards/weekly`). Automated season rollover &amp; manual rank pinning tools are scheduled (Coming Soon).
+              </p>
+            </div>
+            <span className="px-3 py-1.5 rounded-xl bg-[#EAF1FC] text-[#174EA6] text-xs font-semibold whitespace-nowrap self-start sm:self-center">
+              Coming Soon: Season Controls
+            </span>
+          </div>
+
+          <div className="glass-surface rounded-3xl overflow-hidden">
+            <div className="px-6 py-4 border-b border-[#174EA6]/10 font-bold text-sm text-[#0B1F45]">
+              Current Weekly Top Earners ({leaderboard.length})
+            </div>
+            <div className="divide-y divide-[#174EA6]/8">
+              {leaderboard.length === 0 ? (
+                <div className="px-6 py-6 text-xs text-[#0B1F45]/60">No leaderboard entries loaded yet.</div>
+              ) : (
+                leaderboard.map((entry) => (
+                  <div key={`${entry.rank}-${entry.displayName}`} className="px-6 py-3.5 flex items-center justify-between gap-4 text-xs">
+                    <div className="flex items-center gap-3">
+                      <span className="w-7 h-7 rounded-lg bg-[#EAF1FC] text-[#174EA6] font-bold flex items-center justify-center tabular-nums">
+                        #{entry.rank}
+                      </span>
+                      <div>
+                        <div className="font-bold text-[#0B1F45]">{entry.displayName}</div>
+                        <div className="text-[#0B1F45]/60">{entry.country} · {entry.quizzesWon} quizzes won</div>
+                      </div>
+                    </div>
+                    <div className="text-right font-mono tabular-nums">
+                      <div className="font-bold text-[#174EA6]">{formatPointsX100000(entry.points_x100000)} pts</div>
+                      <div className="text-[#0B1F45]/60">
+                        {formatPointsX100000AsBdt(entry.points_x100000, resolveEffectiveBdtPer100Pts(settings.conversionRateBdtPer100Pts), true)}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 17. Rewardly Live TV Management */}
+      {section === 'live_tv' && <AdminLiveTvPanel onFeedback={setFeedback} />}
     </div>
   );
 };

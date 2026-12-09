@@ -483,6 +483,92 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "title", "platform", "originalUrl", "videoId", "creatorName", "active", "createdAt"]
+    },
+    "TvChannel": {
+      "title": "TvChannel",
+      "description": "Authorized, verified public Live TV channel record (only verified + active channels appear publicly).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "slug": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "logoUrl": { "type": "string", "maxLength": 512 },
+        "country": { "type": "string", "maxLength": 64 },
+        "language": { "type": "string", "maxLength": 48 },
+        "category": { "type": "string", "enum": ["Bangladesh TV", "International TV", "Sports TV", "News", "Entertainment", "Documentary", "Music", "Educational", "Other"] },
+        "streamType": { "type": "string", "enum": ["youtube_live", "broadcaster_embed", "hls_stream", "external_only"] },
+        "officialWebsite": { "type": "string", "maxLength": 512 },
+        "authorizedEmbedUrl": { "type": "string", "maxLength": 512 },
+        "rightsReference": { "type": "string", "maxLength": 512 },
+        "permissionStatus": { "type": "string", "enum": ["verified", "pending_verification", "permission_required", "rejected", "broken_unavailable"] },
+        "allowedTerritories": { "type": "array" },
+        "supportedDevices": { "type": "array" },
+        "isActive": { "type": "boolean" },
+        "isFeatured": { "type": "boolean" },
+        "sortOrder": { "type": "integer" },
+        "lastVerifiedAt": { "type": "string", "format": "date-time" },
+        "lastCheckStatus": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "slug", "country", "language", "category", "streamType", "officialWebsite", "permissionStatus", "allowedTerritories", "supportedDevices", "isActive", "isFeatured", "sortOrder", "createdAt", "updatedAt"]
+    },
+    "TvCategory": {
+      "title": "TvCategory",
+      "description": "Live TV channel category definition.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64 },
+        "name": { "type": "string", "maxLength": 64 },
+        "slug": { "type": "string", "maxLength": 64 },
+        "sortOrder": { "type": "integer" },
+        "isActive": { "type": "boolean" }
+      },
+      "required": ["id", "name", "slug", "sortOrder", "isActive"]
+    },
+    "TvAdvertisement": {
+      "title": "TvAdvertisement",
+      "description": "Configurable non-intrusive ad placement for Rewardly Live TV.",
+      "type": "object",
+      "properties": {
+        "placementId": { "type": "string", "enum": ["LIVE_TV_RIGHT_SIDEBAR", "LIVE_TV_BELOW_PLAYER", "LIVE_TV_BELOW_CHANNEL_LIST", "LIVE_TV_MOBILE_BELOW_PLAYER", "LIVE_TV_CATEGORY_PAGE"] },
+        "provider": { "type": "string", "enum": ["adsterra", "unconfigured"] },
+        "configuration": { "type": "object" },
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "isEnabled": { "type": "boolean" },
+        "displayPriority": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["placementId", "provider", "width", "height", "isEnabled", "displayPriority", "updatedAt"]
+    },
+    "TvPlaybackEvent": {
+      "title": "TvPlaybackEvent",
+      "description": "Non-rewarded Live TV playback and error telemetry event.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "maxLength": 128 },
+        "channelId": { "type": "string", "maxLength": 128 },
+        "deviceType": { "type": "string", "enum": ["desktop", "mobile", "tv"] },
+        "eventType": { "type": "string", "enum": ["view", "playback_error", "retry", "ad_slot_impression"] },
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "channelId", "deviceType", "eventType", "sessionId", "timestamp"]
+    },
+    "TvSettings": {
+      "title": "TvSettings",
+      "description": "Global Rewardly Live TV availability and category settings.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "maintenanceMode": { "type": "boolean" },
+        "defaultCategory": { "type": "string", "maxLength": 64 },
+        "enabledCategories": { "type": "array" },
+        "featuredChannelIds": { "type": "array" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["enabled", "maintenanceMode", "defaultCategory", "enabledCategories", "featuredChannelIds", "updatedAt"]
     }
   },
   "firestore": {
@@ -514,6 +600,11 @@
     "/admin_users/{uid}": { "schema": { "$ref": "#/entities/AdminUser" }, "description": "Admin role registry." },
     "/fraud_alerts/{alertId}": { "schema": { "$ref": "#/entities/FraudAlert" }, "description": "Admin fraud monitoring alerts." },
     "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "User and system notifications." },
-    "/leaderboards/{periodId}": { "schema": { "$ref": "#/entities/Leaderboard" }, "description": "Aggregated leaderboard rankings." }
+    "/leaderboards/{periodId}": { "schema": { "$ref": "#/entities/Leaderboard" }, "description": "Aggregated leaderboard rankings." },
+    "/tvChannels/{channelId}": { "schema": { "$ref": "#/entities/TvChannel" }, "description": "Authorized, verified Live TV channels." },
+    "/tvCategories/{categoryId}": { "schema": { "$ref": "#/entities/TvCategory" }, "description": "Live TV channel categories." },
+    "/tvAdvertisements/{placementId}": { "schema": { "$ref": "#/entities/TvAdvertisement" }, "description": "Live TV advertisement placement configurations." },
+    "/tvPlaybackEvents/{eventId}": { "schema": { "$ref": "#/entities/TvPlaybackEvent" }, "description": "Non-rewarded Live TV playback & error telemetry events." },
+    "/tvSettings/{settingId}": { "schema": { "$ref": "#/entities/TvSettings" }, "description": "Global Live TV module toggles and maintenance settings." }
   }
 }

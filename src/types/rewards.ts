@@ -467,3 +467,131 @@ export interface GamesDashboardSummary {
 }
 
 export type { BusLevelCompletion, BusStandProgress } from '../games/busStand/busStandEngine';
+
+export type LiveTvCategoryName =
+  | 'Bangladesh TV'
+  | 'International TV'
+  | 'Sports TV'
+  | 'News'
+  | 'Entertainment'
+  | 'Documentary'
+  | 'Music'
+  | 'Educational'
+  | 'Other';
+
+export type LiveTvStreamType =
+  | 'youtube_live'
+  | 'broadcaster_embed'
+  | 'hls_stream'
+  | 'external_only';
+
+export type LiveTvPermissionStatus =
+  | 'verified'
+  | 'pending_verification'
+  | 'permission_required'
+  | 'rejected'
+  | 'broken_unavailable';
+
+export type LiveTvDeviceType = 'desktop' | 'mobile' | 'tv';
+
+export interface LiveTvCategory {
+  id: string;
+  name: LiveTvCategoryName | string;
+  nameBn?: string;
+  slug: string;
+  sortOrder: number;
+  isActive: boolean;
+}
+
+export interface LiveTvChannel {
+  id: string;
+  name: string;
+  slug: string;
+  logoUrl: string;
+  country: string;
+  language: string;
+  category: LiveTvCategoryName | string;
+  streamType: LiveTvStreamType;
+  officialWebsite: string;
+  authorizedEmbedUrl: string;
+  rightsReference?: string;
+  permissionStatus: LiveTvPermissionStatus;
+  allowedTerritories: string[];
+  supportedDevices: LiveTvDeviceType[];
+  isActive: boolean;
+  isFeatured: boolean;
+  sortOrder: number;
+  lastVerifiedAt?: string;
+  lastCheckStatus?: string;
+  description?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type LiveTvAdPlacementId =
+  | 'LIVE_TV_RIGHT_SIDEBAR'
+  | 'LIVE_TV_BELOW_PLAYER'
+  | 'LIVE_TV_BELOW_CHANNEL_LIST'
+  | 'LIVE_TV_MOBILE_BELOW_PLAYER'
+  | 'LIVE_TV_CATEGORY_PAGE';
+
+export interface LiveTvAdConfiguration {
+  mode: 'iframe' | 'native';
+  key: string;
+  scriptSrc: string;
+  format?: 'iframe';
+  width: number;
+  height: number;
+  params?: Record<string, unknown>;
+}
+
+export interface LiveTvAdvertisement {
+  placementId: LiveTvAdPlacementId;
+  label: string;
+  provider: 'adsterra' | 'unconfigured';
+  configuration: LiveTvAdConfiguration | null;
+  width: number;
+  height: number;
+  isEnabled: boolean;
+  displayPriority: number;
+  tvSafeNonIntrusive: boolean;
+  updatedAt: string;
+}
+
+export type LiveTvPlaybackEventType =
+  | 'view'
+  | 'playback_error'
+  | 'retry'
+  | 'ad_slot_impression';
+
+export interface LiveTvPlaybackEvent {
+  eventId: string;
+  channelId: string;
+  deviceType: LiveTvDeviceType;
+  eventType: LiveTvPlaybackEventType;
+  placementId?: LiveTvAdPlacementId;
+  errorReason?: string;
+  userId?: string;
+  sessionId: string;
+  timestamp: string;
+}
+
+export interface LiveTvGlobalSettings {
+  enabled: boolean;
+  maintenanceMode: boolean;
+  maintenanceMessage?: string;
+  defaultCategory: string;
+  enabledCategories: string[];
+  featuredChannelIds: string[];
+  updatedAt: string;
+}
+
+export interface LiveTvAnalyticsSummary {
+  totalViews: number;
+  totalErrors: number;
+  viewsByChannel: Record<string, number>;
+  errorsByChannel: Record<string, number>;
+  deviceBreakdown: Record<LiveTvDeviceType, number>;
+  adPlacementViews: Record<string, number>;
+}
+

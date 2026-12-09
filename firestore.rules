@@ -249,6 +249,81 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidTvChannel(data) {
+      return data.keys().hasAll(['id', 'name', 'slug', 'country', 'language', 'category', 'streamType', 'officialWebsite', 'permissionStatus', 'allowedTerritories', 'supportedDevices', 'isActive', 'isFeatured', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'slug', 'logoUrl', 'country', 'language', 'category', 'streamType', 'officialWebsite', 'authorizedEmbedUrl', 'rightsReference', 'permissionStatus', 'allowedTerritories', 'supportedDevices', 'isActive', 'isFeatured', 'sortOrder', 'lastVerifiedAt', 'lastCheckStatus', 'description', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 120
+        && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 512 && (data.logoUrl.size() == 0 || data.logoUrl.matches('^https://.*') || data.logoUrl.matches('^/assets/.*'))))
+        && data.country is string && data.country.size() >= 1 && data.country.size() <= 64
+        && data.language is string && data.language.size() >= 1 && data.language.size() <= 48
+        && data.category in ['Bangladesh TV', 'International TV', 'Sports TV', 'News', 'Entertainment', 'Documentary', 'Music', 'Educational', 'Other']
+        && data.streamType in ['youtube_live', 'broadcaster_embed', 'hls_stream', 'external_only']
+        && data.officialWebsite is string && data.officialWebsite.size() >= 10 && data.officialWebsite.size() <= 512 && data.officialWebsite.matches('^https://.*')
+        && (!('authorizedEmbedUrl' in data) || (data.authorizedEmbedUrl is string && data.authorizedEmbedUrl.size() <= 512 && (data.authorizedEmbedUrl.size() == 0 || data.authorizedEmbedUrl.matches('^https://.*'))))
+        && (!('rightsReference' in data) || (data.rightsReference is string && data.rightsReference.size() <= 512))
+        && data.permissionStatus in ['verified', 'pending_verification', 'permission_required', 'rejected', 'broken_unavailable']
+        && data.allowedTerritories is list && data.allowedTerritories.size() <= 50
+        && data.supportedDevices is list && data.supportedDevices.size() >= 1 && data.supportedDevices.size() <= 3
+        && data.isActive is bool
+        && data.isFeatured is bool
+        && data.sortOrder is int
+        && (!('lastCheckStatus' in data) || (data.lastCheckStatus is string && data.lastCheckStatus.size() <= 160))
+        && (!('description' in data) || (data.description is string && data.description.size() <= 400))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTvCategory(data) {
+      return data.keys().hasAll(['id', 'name', 'slug', 'sortOrder', 'isActive'])
+        && data.keys().hasOnly(['id', 'name', 'nameBn', 'slug', 'sortOrder', 'isActive'])
+        && isValidId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 64
+        && (!('nameBn' in data) || (data.nameBn is string && data.nameBn.size() <= 64))
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 64
+        && data.sortOrder is int
+        && data.isActive is bool;
+    }
+
+    function isValidTvAdvertisement(data) {
+      return data.keys().hasAll(['placementId', 'provider', 'width', 'height', 'isEnabled', 'displayPriority', 'updatedAt'])
+        && data.keys().hasOnly(['placementId', 'label', 'provider', 'configuration', 'width', 'height', 'isEnabled', 'displayPriority', 'tvSafeNonIntrusive', 'updatedAt'])
+        && data.placementId in ['LIVE_TV_RIGHT_SIDEBAR', 'LIVE_TV_BELOW_PLAYER', 'LIVE_TV_BELOW_CHANNEL_LIST', 'LIVE_TV_MOBILE_BELOW_PLAYER', 'LIVE_TV_CATEGORY_PAGE']
+        && data.provider in ['adsterra', 'unconfigured']
+        && (!('configuration' in data) || data.configuration == null || data.configuration is map)
+        && data.width is int && data.width >= 0 && data.width <= 1200
+        && data.height is int && data.height >= 0 && data.height <= 1200
+        && data.isEnabled is bool
+        && data.displayPriority is int && data.displayPriority >= 0 && data.displayPriority <= 100
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTvPlaybackEvent(data) {
+      return data.keys().hasAll(['eventId', 'channelId', 'deviceType', 'eventType', 'sessionId', 'timestamp'])
+        && data.keys().hasOnly(['eventId', 'channelId', 'deviceType', 'eventType', 'placementId', 'errorReason', 'userId', 'sessionId', 'timestamp'])
+        && isValidId(data.eventId)
+        && data.channelId is string && data.channelId.size() >= 1 && data.channelId.size() <= 128
+        && data.deviceType in ['desktop', 'mobile', 'tv']
+        && data.eventType in ['view', 'playback_error', 'retry', 'ad_slot_impression']
+        && (!('errorReason' in data) || (data.errorReason is string && data.errorReason.size() <= 200))
+        && (!('userId' in data) || isValidId(data.userId))
+        && data.sessionId is string && data.sessionId.size() >= 1 && data.sessionId.size() <= 128
+        && data.timestamp is timestamp;
+    }
+
+    function isValidTvSettings(data) {
+      return data.keys().hasAll(['enabled', 'maintenanceMode', 'defaultCategory', 'enabledCategories', 'featuredChannelIds', 'updatedAt'])
+        && data.keys().hasOnly(['enabled', 'maintenanceMode', 'maintenanceMessage', 'defaultCategory', 'enabledCategories', 'featuredChannelIds', 'updatedAt'])
+        && data.enabled is bool
+        && data.maintenanceMode is bool
+        && (!('maintenanceMessage' in data) || (data.maintenanceMessage is string && data.maintenanceMessage.size() <= 300))
+        && data.defaultCategory is string && data.defaultCategory.size() >= 1 && data.defaultCategory.size() <= 64
+        && data.enabledCategories is list && data.enabledCategories.size() <= 20
+        && data.featuredChannelIds is list && data.featuredChannelIds.size() <= 50
+        && data.updatedAt is timestamp;
+    }
+
     // --- Collection Rules ---
 
     // 1. Users (PII isolated to owner or admin; never readable by guests)
@@ -513,6 +588,42 @@ service cloud.firestore {
         (existing().userId == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['read']) && incoming().read is bool)
       );
       allow delete: if isValidId(notificationId) && isAdmin();
+    }
+
+    // 18. Rewardly Live TV Collections (Only verified + active channels publicly readable; all mutations Admin-only)
+    match /tvChannels/{channelId} {
+      allow get: if isValidId(channelId) && ((existing().isActive == true && existing().permissionStatus == 'verified') || isAdmin());
+      allow list: if (resource.data.isActive == true && resource.data.permissionStatus == 'verified') || isAdmin();
+      allow create, update: if isValidId(channelId) && isAdmin() && isValidTvChannel(incoming());
+      allow delete: if isValidId(channelId) && isAdmin();
+    }
+
+    match /tvCategories/{categoryId} {
+      allow get: if isValidId(categoryId) && (existing().isActive == true || isAdmin());
+      allow list: if resource.data.isActive == true || isAdmin();
+      allow create, update: if isValidId(categoryId) && isAdmin() && isValidTvCategory(incoming());
+      allow delete: if isValidId(categoryId) && isAdmin();
+    }
+
+    match /tvAdvertisements/{placementId} {
+      allow get: if isValidId(placementId) && (existing().isEnabled == true || isAdmin());
+      allow list: if resource.data.isEnabled == true || isAdmin();
+      allow create, update: if isValidId(placementId) && isAdmin() && isValidTvAdvertisement(incoming());
+      allow delete: if isValidId(placementId) && isAdmin();
+    }
+
+    match /tvPlaybackEvents/{eventId} {
+      allow get: if isValidId(eventId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(eventId) && isAdmin() && isValidTvPlaybackEvent(incoming());
+      allow update, delete: if false;
+    }
+
+    match /tvSettings/{settingId} {
+      allow get: if isValidId(settingId) && (settingId == 'global' || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(settingId) && isAdmin() && isValidTvSettings(incoming());
+      allow delete: if false;
     }
   }
 }

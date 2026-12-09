@@ -141,6 +141,8 @@ interface RewardsContextValue {
   mode: AppMode;
   permissions: AccessPermissions;
   authReady: boolean;
+  authChecking: boolean;
+  adminVerificationError: string | null;
   firebaseUser: FirebaseUser | null;
   user: UserProfile | null;
   wallet: Wallet;
@@ -380,6 +382,8 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const [mode, setMode] = useState<AppMode>('guest');
   const [authReady, setAuthReady] = useState(false);
+  const [authChecking, setAuthChecking] = useState(true);
+  const [adminVerificationError, setAdminVerificationError] = useState<string | null>(null);
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
 
   const [user, setUser] = useState<UserProfile | null>(null);
@@ -560,6 +564,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setAuditLogs([]);
     setAdminUsersList([]);
     setAdminSessionAuthTime(null);
+    setAdminVerificationError(null);
   }, []);
 
   const loadPublicCatalog = useCallback(async () => {
@@ -770,22 +775,58 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
           };
         }
 
-        if (fbUser.emailVerified) {
+        if (!fbUser.emailVerified) {
           try {
-            const sessionRes = await workersApi.verifyAdminSession();
-            if (sessionRes.authorized) {
+            await fbUser.reload();
+          } catch {
+            // Keep existing verification state if reload is temporarily offline
+          }
+        }
+
+        const effectiveEmailVerified = Boolean(auth.currentUser?.emailVerified ?? fbUser.emailVerified);
+        if (profileData) {
+          profileData.emailVerified = effectiveEmailVerified;
+        }
+
+        if (effectiveEmailVerified) {
+          try {
+            const sessionRes = await workersApi.getAdminMe();
+            if (sessionRes.isAdmin && sessionRes.authorized) {
               profileData.isAdmin = true;
               setAdminSessionAuthTime(sessionRes.authTime);
+              setAdminVerificationError(null);
+            } else {
+              profileData.isAdmin = false;
+              setAdminSessionAuthTime(null);
+              setAdminVerificationError(null);
             }
-          } catch {
+          } catch (err: unknown) {
+            const msg = err instanceof Error ? err.message : '';
+            if (msg === 'SESSION_EXPIRED') {
+              throw new Error('SESSION_EXPIRED');
+            }
             profileData.isAdmin = false;
             setAdminSessionAuthTime(null);
+            if (
+              msg.includes('UNAUTHORIZED_ACCESS') ||
+              msg.includes('Forbidden') ||
+              msg.includes('Admin access is not configured')
+            ) {
+              setAdminVerificationError(null);
+            } else {
+              setAdminVerificationError(mapServerError(msg || 'Unable to verify admin session.'));
+            }
           }
         } else {
           setAdminSessionAuthTime(null);
+          setAdminVerificationError(null);
         }
         setUser(profileData);
+        setMode('firebase');
       } catch (err) {
+        if (err instanceof Error && err.message === 'SESSION_EXPIRED') {
+          throw err;
+        }
         handleFirestoreError(err, OperationType.GET, `users/${uid}`);
       }
 
@@ -1094,20 +1135,29 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
       }
     },
-    [loadPublicCatalog, settings.adProviderName]
+    [loadPublicCatalog, mapServerError, settings.adProviderName]
   );
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      setAuthChecking(true);
       setFirebaseUser(fbUser);
       if (fbUser) {
-        setMode('firebase');
         setConversionPrompt((prev) => ({ ...prev, open: false }));
         setAuthModal((prev) => ({ ...prev, open: false }));
         try {
           await loadFirebaseData(fbUser);
         } catch (err) {
-          setLastError(mapServerError(err instanceof Error ? err.message : 'Failed to load profile.'));
+          const msg = err instanceof Error ? err.message : 'Failed to load profile.';
+          if (msg === 'SESSION_EXPIRED') {
+            await signOut(auth).catch(() => undefined);
+            setFirebaseUser(null);
+            resetPersonalStateForGuest();
+            setMode('guest');
+            setLastError(t.errors.sessionExpired);
+          } else {
+            setLastError(mapServerError(msg));
+          }
         }
       } else {
         setMode((prev) => {
@@ -1118,9 +1168,10 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         await loadPublicCatalog();
       }
       setAuthReady(true);
+      setAuthChecking(false);
     });
     return unsubscribe;
-  }, [loadFirebaseData, loadPublicCatalog, mapServerError, resetPersonalStateForGuest]);
+  }, [loadFirebaseData, loadPublicCatalog, mapServerError, resetPersonalStateForGuest, t.errors.sessionExpired]);
 
   const requireAuthOrPrompt = useCallback(
     (targetPath: string, featureLabel = ''): boolean => {
@@ -1184,7 +1235,8 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setBusyAction('auth');
     try {
       const provider = new GoogleAuthProvider();
-      await signInWithPopup(auth, provider);
+      const cred = await signInWithPopup(auth, provider);
+      await cred.user.getIdToken(true);
       return { ok: true, message: 'Signed in with Google.' };
     } catch (err: unknown) {
       const msg = mapServerError(err instanceof Error ? err.message : 'Google Sign-In failed.');
@@ -1198,7 +1250,8 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const loginWithEmail = async (email: string, password: string): Promise<ActionResult> => {
     setBusyAction('auth');
     try {
-      await signInWithEmailAndPassword(auth, email.trim(), password);
+      const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+      await cred.user.getIdToken(true);
       return { ok: true, message: 'Signed in successfully.' };
     } catch (err: unknown) {
       const raw = err instanceof Error ? err.message : 'Login failed.';
@@ -2707,6 +2760,8 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         mode,
         permissions,
         authReady,
+        authChecking,
+        adminVerificationError,
         firebaseUser,
         user,
         wallet,

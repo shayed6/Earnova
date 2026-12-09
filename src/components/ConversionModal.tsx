@@ -9,6 +9,7 @@ export const ConversionModal: React.FC = () => {
   const navigate = useNavigate();
   const {
     permissions,
+    authChecking,
     conversionPrompt,
     authModal,
     pendingRedirectPath,
@@ -39,13 +40,27 @@ export const ConversionModal: React.FC = () => {
   }, [authModal.open, authModal.tab]);
 
   useEffect(() => {
-    if (permissions.isRegistered && pendingRedirectPath) {
-      const target = consumeRedirectPath();
-      if (target) {
-        navigate(target, { replace: true });
+    if (!authChecking && permissions.isRegistered) {
+      if (permissions.isAdmin) {
+        consumeRedirectPath();
+        navigate('/rw-ops-9x4k', { replace: true });
+        return;
+      }
+      if (pendingRedirectPath) {
+        const target = consumeRedirectPath();
+        if (target && target !== '/auth') {
+          navigate(target, { replace: true });
+        }
       }
     }
-  }, [permissions.isRegistered, pendingRedirectPath, consumeRedirectPath, navigate]);
+  }, [
+    authChecking,
+    permissions.isRegistered,
+    permissions.isAdmin,
+    pendingRedirectPath,
+    consumeRedirectPath,
+    navigate,
+  ]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

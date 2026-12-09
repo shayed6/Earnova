@@ -35,29 +35,61 @@ import {
   saveBusStandLevelCompletion,
   startGameSession,
 } from './services/gamesEngine';
+import {
+  getAdminTvOverview,
+  getPublicLiveTvBundle,
+  getPublicTvChannelById,
+  invalidateLiveTvCache,
+  recordTvPlaybackEvent,
+  TvAdPlacementId,
+  TvDeviceType,
+  updateTvAdvertisements,
+  updateTvGlobalSettings,
+  upsertAdminTvChannel,
+  verifyChannelOfficialSource,
+} from './services/liveTvEngine';
 
-function jsonResponse(data: unknown, status = 200, corsOrigin?: string): Response {
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://earnova.quizze.workers.dev',
+  'https://earnova.pages.dev',
+  'https://crestpoints.pages.dev',
+  'https://ais-dev-42jktaeikb7fkwviwxqrsr-764349238795.asia-northeast1.run.app',
+  'https://ais-pre-42jktaeikb7fkwviwxqrsr-764349238795.asia-northeast1.run.app',
+  'http://localhost:3000',
+];
+
+function buildCorsHeaders(corsOrigin?: string): Record<string, string> {
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store, no-cache, must-revalidate, private',
     'X-Content-Type-Options': 'nosniff',
   };
   if (corsOrigin) {
     headers['Access-Control-Allow-Origin'] = corsOrigin;
     headers['Access-Control-Allow-Headers'] = 'Authorization, Content-Type, X-Turnstile-Token';
-    headers['Access-Control-Allow-Methods'] = 'GET, POST, PATCH, DELETE, OPTIONS';
+    headers['Access-Control-Allow-Methods'] = 'GET, POST, PUT, PATCH, DELETE, OPTIONS';
+    headers['Access-Control-Max-Age'] = '86400';
     headers['Vary'] = 'Origin';
   }
+  return headers;
+}
+
+function jsonResponse(data: unknown, status = 200, corsOrigin?: string): Response {
+  const headers = buildCorsHeaders(corsOrigin);
+  if (status === 204) {
+    return new Response(null, { status: 204, headers });
+  }
+  headers['Content-Type'] = 'application/json; charset=utf-8';
   return new Response(JSON.stringify(data), { status, headers });
 }
 
 function getAllowedCorsOrigin(request: Request, env: WorkersEnv): string | undefined {
   const origin = request.headers.get('Origin');
   if (!origin) return undefined;
-  const allowlist = (env.ALLOWED_ORIGINS || '')
+  const configured = (env.ALLOWED_ORIGINS || '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
+  const allowlist = configured.length > 0 ? configured : DEFAULT_ALLOWED_ORIGINS;
   if (allowlist.includes(origin)) return origin;
   const reqOrigin = new URL(request.url).origin;
   if (origin === reqOrigin) return origin;
@@ -136,7 +168,7 @@ export async function handleApiRequest(
   const corsOrigin = getAllowedCorsOrigin(request, env);
 
   if (method === 'OPTIONS') {
-    return jsonResponse({ ok: true }, 204, corsOrigin);
+    return new Response(null, { status: 204, headers: buildCorsHeaders(corsOrigin) });
   }
 
   // Health probe
@@ -181,6 +213,99 @@ export async function handleApiRequest(
   if (path === '/api/games/list' && method === 'GET') {
     const [games, settings] = await Promise.all([getGamesCatalog(db), getGameSettings(db)]);
     return jsonResponse({ ok: true, games, settings }, 200, corsOrigin);
+  }
+
+  // Public Rewardly Live TV Catalog, Categories, Featured Channels & Playback Telemetry (0 points earned)
+  if (path === '/api/tv/channels' && method === 'GET') {
+    const bundle = await getPublicLiveTvBundle(db);
+    const categoryFilter = (url.searchParams.get('category') || '').trim().toLowerCase();
+    const searchFilter = (url.searchParams.get('search') || '').trim().toLowerCase();
+    let channels = bundle.channels;
+    if (categoryFilter && categoryFilter !== 'all') {
+      channels = channels.filter((c) => String(c.category || '').toLowerCase() === categoryFilter);
+    }
+    if (searchFilter) {
+      channels = channels.filter((c) => {
+        const name = String(c.name || '').toLowerCase();
+        const country = String(c.country || '').toLowerCase();
+        const language = String(c.language || '').toLowerCase();
+        const category = String(c.category || '').toLowerCase();
+        return (
+          name.includes(searchFilter) ||
+          country.includes(searchFilter) ||
+          language.includes(searchFilter) ||
+          category.includes(searchFilter)
+        );
+      });
+    }
+    return jsonResponse(
+      {
+        ok: true,
+        channels,
+        categories: bundle.categories,
+        advertisements: bundle.advertisements,
+        settings: bundle.settings,
+      },
+      200,
+      corsOrigin
+    );
+  }
+
+  if (path === '/api/tv/categories' && method === 'GET') {
+    const bundle = await getPublicLiveTvBundle(db);
+    return jsonResponse(
+      { ok: true, categories: bundle.categories, settings: bundle.settings },
+      200,
+      corsOrigin
+    );
+  }
+
+  if (path === '/api/tv/featured' && method === 'GET') {
+    const bundle = await getPublicLiveTvBundle(db);
+    const featured = bundle.channels.filter((c) => c.isFeatured === true);
+    return jsonResponse({ ok: true, channels: featured }, 200, corsOrigin);
+  }
+
+  const publicTvChannelMatch = path.match(/^\/api\/tv\/channels\/([a-zA-Z0-9_-]+)$/);
+  if (publicTvChannelMatch && method === 'GET') {
+    const channel = await getPublicTvChannelById(db, publicTvChannelMatch[1]);
+    if (!channel) {
+      return jsonResponse({ ok: false, error: 'Channel not found or unavailable.' }, 404, corsOrigin);
+    }
+    return jsonResponse({ ok: true, channel }, 200, corsOrigin);
+  }
+
+  if (path === '/api/tv/events' && method === 'POST') {
+    const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+    const tvEventRateOk = checkRateLimit(`tv_evt:${clientIp}`, 60, 60_000);
+    if (!tvEventRateOk) {
+      return jsonResponse({ ok: false, error: 'Too many Live TV telemetry events.' }, 429, corsOrigin);
+    }
+    try {
+      const body = (await request.json().catch(() => ({}))) as {
+        channelId?: string;
+        deviceType?: TvDeviceType;
+        eventType?: 'view' | 'playback_error' | 'retry' | 'ad_slot_impression';
+        placementId?: TvAdPlacementId;
+        errorReason?: string;
+        sessionId?: string;
+      };
+      const event = await recordTvPlaybackEvent(db, {
+        channelId: String(body.channelId || ''),
+        deviceType: (body.deviceType || 'desktop') as TvDeviceType,
+        eventType: body.eventType || 'view',
+        placementId: body.placementId,
+        errorReason: body.errorReason,
+        sessionId: String(body.sessionId || `anon_${Date.now()}`),
+      });
+      return jsonResponse({ ok: true, eventId: event.eventId }, 200, corsOrigin);
+    } catch (err) {
+      return jsonResponse(
+        { ok: false, error: err instanceof Error ? err.message : 'Invalid Live TV event payload.' },
+        400,
+        corsOrigin
+      );
+    }
   }
 
   if (path === '/api/quiz/guest-check' && method === 'POST') {
@@ -274,10 +399,15 @@ export async function handleApiRequest(
     return jsonResponse({ ok: false, error: 'Unauthorized: Missing Bearer token.' }, 401, corsOrigin);
   }
 
+  const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
   let authUser: VerifiedFirebaseToken;
   try {
     authUser = await verifyFirebaseIdToken(authHeader.slice(7).trim(), env.FIREBASE_PROJECT_ID);
   } catch (err) {
+    const authFailAllowed = checkRateLimit(`auth_fail:${clientIp}`, 30, 60_000);
+    if (!authFailAllowed) {
+      return jsonResponse({ ok: false, error: 'Too many authentication attempts. Try again shortly.' }, 429, corsOrigin);
+    }
     return jsonResponse(
       { ok: false, error: err instanceof Error ? err.message : 'Invalid Firebase ID token.' },
       401,
@@ -810,11 +940,13 @@ export async function handleApiRequest(
         return jsonResponse({ ok: false, error: 'Forbidden: Single-owner admin authorization required.' }, 403, corsOrigin);
       }
 
-      if (path === '/api/admin/session' && method === 'GET') {
+      if ((path === '/api/admin/me' || path === '/api/admin/session') && method === 'GET') {
         return jsonResponse(
           {
             ok: true,
+            isAdmin: true,
             authorized: true,
+            uid: authUser.uid,
             authTime: authUser.authTime ?? authUser.iat,
           },
           200,
@@ -1613,6 +1745,120 @@ export async function handleApiRequest(
         });
         return jsonResponse({ ok: true, message: 'Firestore catalog seeded via Workers.' }, 200, corsOrigin);
       }
+
+      // Live TV Single-Owner Admin Routes
+      if (path === '/api/admin/tv/overview' && method === 'GET') {
+        const overview = await getAdminTvOverview(db);
+        return jsonResponse({ ok: true, ...overview }, 200, corsOrigin);
+      }
+
+      if (path === '/api/admin/tv/channels' && method === 'POST') {
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const channel = await upsertAdminTvChannel(db, body);
+        await writeAdminAuditLog(db, {
+          adminUid: authUser.uid,
+          action: 'CREATE_TV_CHANNEL',
+          targetPath: `tvChannels/${channel.id}`,
+          summary: `Saved Live TV channel ${channel.name} (${channel.permissionStatus}, active=${channel.isActive})`,
+        });
+        return jsonResponse({ ok: true, channel }, 200, corsOrigin);
+      }
+
+      const adminTvChannelMatch = path.match(/^\/api\/admin\/tv\/channels\/([a-zA-Z0-9_-]+)$/);
+      if (adminTvChannelMatch && method === 'PUT') {
+        const channelId = adminTvChannelMatch[1];
+        const existing = await db.getDoc('tvChannels', channelId);
+        if (!existing) {
+          return jsonResponse({ ok: false, error: 'TV_CHANNEL_NOT_FOUND' }, 404, corsOrigin);
+        }
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const channel = await upsertAdminTvChannel(db, { ...body, id: channelId });
+        await writeAdminAuditLog(db, {
+          adminUid: authUser.uid,
+          action: 'UPDATE_TV_CHANNEL',
+          targetPath: `tvChannels/${channelId}`,
+          summary: `Updated Live TV channel ${channel.name} (${channel.permissionStatus}, active=${channel.isActive})`,
+        });
+        return jsonResponse({ ok: true, channel }, 200, corsOrigin);
+      }
+
+      if (adminTvChannelMatch && method === 'DELETE') {
+        const channelId = adminTvChannelMatch[1];
+        const existing = await db.getDoc('tvChannels', channelId);
+        if (!existing) {
+          return jsonResponse({ ok: false, error: 'TV_CHANNEL_NOT_FOUND' }, 404, corsOrigin);
+        }
+        await db.deleteDoc('tvChannels', channelId);
+        invalidateLiveTvCache(db);
+        await writeAdminAuditLog(db, {
+          adminUid: authUser.uid,
+          action: 'DELETE_TV_CHANNEL',
+          targetPath: `tvChannels/${channelId}`,
+          summary: `Deleted Live TV channel ${existing.name || channelId}`,
+        });
+        return jsonResponse({ ok: true, channelId }, 200, corsOrigin);
+      }
+
+      const adminTvVerifyMatch = path.match(/^\/api\/admin\/tv\/channels\/([a-zA-Z0-9_-]+)\/verify$/);
+      if (adminTvVerifyMatch && method === 'POST') {
+        const channelId = adminTvVerifyMatch[1];
+        const verification = await verifyChannelOfficialSource(db, channelId);
+        await writeAdminAuditLog(db, {
+          adminUid: authUser.uid,
+          action: 'VERIFY_TV_CHANNEL_SOURCE',
+          targetPath: `tvChannels/${channelId}`,
+          summary: verification.note,
+        });
+        return jsonResponse({ ok: true, ...verification }, 200, corsOrigin);
+      }
+
+      if (path === '/api/admin/tv/settings' && method === 'PUT') {
+        if (!isFreshAdminSession(authUser)) {
+          return jsonResponse(
+            { ok: false, error: 'REAUTH_REQUIRED', message: 'Please re-authenticate before updating Live TV settings.' },
+            403,
+            corsOrigin
+          );
+        }
+        const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+        const settings = await updateTvGlobalSettings(db, body);
+        await writeAdminAuditLog(db, {
+          adminUid: authUser.uid,
+          action: 'UPDATE_TV_SETTINGS',
+          targetPath: 'tvSettings/global',
+          summary: `Updated Live TV settings (enabled=${settings.enabled}, maintenance=${settings.maintenanceMode})`,
+        });
+        return jsonResponse({ ok: true, settings }, 200, corsOrigin);
+      }
+
+      if (path === '/api/admin/tv/advertisements' && method === 'PUT') {
+        if (!isFreshAdminSession(authUser)) {
+          return jsonResponse(
+            { ok: false, error: 'REAUTH_REQUIRED', message: 'Please re-authenticate before updating Live TV ads.' },
+            403,
+            corsOrigin
+          );
+        }
+        const body = (await request.json().catch(() => ({}))) as {
+          advertisements?: Array<Record<string, unknown>>;
+        };
+        const items = Array.isArray(body.advertisements)
+          ? body.advertisements
+          : body && typeof body === 'object' && 'placementId' in body
+            ? [body as Record<string, unknown>]
+            : [];
+        if (items.length === 0) {
+          return jsonResponse({ ok: false, error: 'INVALID_TV_AD_PAYLOAD' }, 400, corsOrigin);
+        }
+        const advertisements = await updateTvAdvertisements(db, items);
+        await writeAdminAuditLog(db, {
+          adminUid: authUser.uid,
+          action: 'UPDATE_TV_ADVERTISEMENTS',
+          targetPath: 'tvAdvertisements',
+          summary: `Updated ${items.length} Live TV advertisement placement(s)`,
+        });
+        return jsonResponse({ ok: true, advertisements }, 200, corsOrigin);
+      }
     }
 
     return jsonResponse({ ok: false, error: 'Route not found.' }, 404, corsOrigin);
@@ -1645,8 +1891,14 @@ export async function handleApiRequest(
       message === 'DUPLICATE_SOCIAL_VIDEO' ||
       message === 'VIEW_REGRESSION_DETECTED' ||
       message === 'CAMPAIGN_DISABLED' ||
+      message === 'UNAUTHORIZED_IPTV_PLAYLIST_REJECTED' ||
+      message === 'MISSING_TV_AUTHORIZED_STREAM_URL' ||
+      message === 'TV_CHANNEL_NOT_FOUND' ||
+      message.startsWith('INVALID_TV_') ||
       message.startsWith('INVALID_SETTING_')
-        ? 400
+        ? message === 'TV_CHANNEL_NOT_FOUND'
+          ? 404
+          : 400
         : message === 'ACCOUNT_SUSPENDED' || message === 'FORBIDDEN' || message === 'LOCKED_PUZZLE_LEVEL'
           ? 403
           : 500;

@@ -8,6 +8,7 @@ export interface TranslationSchema {
     dashboard: string;
     quiz: string;
     games: string;
+    liveTv: string;
     videos: string;
     watchAds: string;
     checkin: string;
@@ -169,6 +170,35 @@ export interface TranslationSchema {
     recentRewardsTitle: string;
     earnRateBadge: string;
   };
+  liveTv: {
+    title: string;
+    subtitle: string;
+    zeroPointsNotice: string;
+    searchPlaceholder: string;
+    allCategories: string;
+    featuredHeading: string;
+    relatedHeading: string;
+    channelDirectory: string;
+    noChannelsTitle: string;
+    noChannelsBody: string;
+    maintenanceTitle: string;
+    disabledTitle: string;
+    disabledBody: string;
+    selectChannelPrompt: string;
+    tvRemoteModeOn: string;
+    tvRemoteModeOff: string;
+    tvRemoteHint: string;
+    officialWebsiteBtn: string;
+    externalOnlyNotice: string;
+    retryBtn: string;
+    fullscreenBtn: string;
+    exitFullscreenBtn: string;
+    streamUnavailableTitle: string;
+    streamUnavailableBody: string;
+    loadingStream: string;
+    authorizedBadge: string;
+    adNotice: string;
+  };
   videosHub: {
     title: string;
     subtitle: string;
@@ -309,6 +339,7 @@ export const translations: Record<Language, TranslationSchema> = {
       dashboard: 'Dashboard',
       quiz: 'Quiz',
       games: 'Games',
+      liveTv: 'Live TV',
       videos: 'Watch Videos',
       watchAds: 'Watch & Earn',
       checkin: 'Daily Check-in',
@@ -476,6 +507,36 @@ export const translations: Record<Language, TranslationSchema> = {
       recentRewardsTitle: 'Recent Verified Game Rewards',
       earnRateBadge: '0.025 pts / active min',
     },
+    liveTv: {
+      title: 'Rewardly Live TV',
+      subtitle: 'Watch authorized, officially licensed public live streams across Bangladesh & international channels.',
+      zeroPointsNotice: 'Entertainment streaming only · Watching Live TV awards 0 Rewardly points.',
+      searchPlaceholder: 'Search verified channels, country, or language...',
+      allCategories: 'All Categories',
+      featuredHeading: 'Featured Channels',
+      relatedHeading: 'Related Channels',
+      channelDirectory: 'Channel Directory',
+      noChannelsTitle: 'No Verified Authorized Channels Available',
+      noChannelsBody:
+        'Rewardly only displays channels with explicitly verified broadcast or embed authorization. Add and verify an official channel source from the Admin Console.',
+      maintenanceTitle: 'Rewardly Live TV Under Scheduled Maintenance',
+      disabledTitle: 'Rewardly Live TV Is Currently Paused',
+      disabledBody: 'Live TV streaming has been temporarily paused by the administrator.',
+      selectChannelPrompt: 'Select an authorized channel to begin playback.',
+      tvRemoteModeOn: 'TV Remote Mode: ON',
+      tvRemoteModeOff: 'TV Remote Mode',
+      tvRemoteHint: 'D-pad / Arrow keys navigate · Enter selects · F toggles fullscreen · Esc returns to list',
+      officialWebsiteBtn: 'Open Official Channel Website',
+      externalOnlyNotice: 'This broadcaster requires watching directly on their official website.',
+      retryBtn: 'Retry Stream',
+      fullscreenBtn: 'Fullscreen',
+      exitFullscreenBtn: 'Exit Fullscreen',
+      streamUnavailableTitle: 'Stream Unavailable',
+      streamUnavailableBody: 'Unable to load this authorized stream right now. Try retrying or visit the official channel website.',
+      loadingStream: 'Connecting to authorized broadcast...',
+      authorizedBadge: 'Authorized Official Source',
+      adNotice: 'Sponsored · 0 pts (No points for ad views or clicks)',
+    },
     videosHub: {
       title: 'Watch Videos',
       subtitle: 'Watch public videos freely or sign in to access eligible rewarded ads and social sharing.',
@@ -623,6 +684,7 @@ export const translations: Record<Language, TranslationSchema> = {
       dashboard: 'ড্যাশবোর্ড',
       quiz: 'কুইজ',
       games: 'গেমস',
+      liveTv: 'লাইভ টিভি',
       videos: 'ভিডিও দেখুন',
       watchAds: 'বিজ্ঞাপন দেখুন',
       checkin: 'দৈনিক চেক-ইন',
@@ -788,6 +850,36 @@ export const translations: Record<Language, TranslationSchema> = {
       adZeroPointsNote: 'ব্যানার স্লট · ০ পয়েন্ট',
       recentRewardsTitle: 'সাম্প্রতিক যাচাইকৃত গেম রিওয়ার্ড',
       earnRateBadge: '০.০২৫ পয়েন্ট / সক্রিয় মিনিট',
+    },
+    liveTv: {
+      title: 'রিওয়ার্ডলি লাইভ টিভি',
+      subtitle: 'বাংলাদেশ ও আন্তর্জাতিক অনুমোদিত অফিশিয়াল লাইভ টিভি চ্যানেল উপভোগ করুন।',
+      zeroPointsNotice: 'শুধুমাত্র বিনোদনের জন্য · লাইভ টিভি দেখলে ০ পয়েন্ট যুক্ত হয়।',
+      searchPlaceholder: 'যাচাইকৃত চ্যানেল, দেশ বা ভাষা খুঁজুন...',
+      allCategories: 'সকল বিভাগ',
+      featuredHeading: 'নির্বাচিত চ্যানেল',
+      relatedHeading: 'সম্পর্কিত চ্যানেল',
+      channelDirectory: 'চ্যানেল তালিকা',
+      noChannelsTitle: 'কোনো যাচাইকৃত অনুমোদিত চ্যানেল যুক্ত নেই',
+      noChannelsBody:
+        'Rewardly শুধুমাত্র অ্যাডমিন কর্তৃক যাচাইকৃত ও অনুমোদিত অফিশিয়াল স্ট্রিম প্রদর্শন করে। অ্যাডমিন প্যানেল থেকে অনুমোদিত চ্যানেল যুক্ত করুন।',
+      maintenanceTitle: 'রিওয়ার্ডলি লাইভ টিভি রক্ষণাবেক্ষণ চলছে',
+      disabledTitle: 'রিওয়ার্ডলি লাইভ টিভি সাময়িকভাবে বন্ধ আছে',
+      disabledBody: 'অ্যাডমিন কর্তৃক লাইভ টিভি স্ট্রিমিং সাময়িকভাবে বন্ধ রাখা হয়েছে।',
+      selectChannelPrompt: 'সম্প্রচার শুরু করতে একটি অনুমোদিত চ্যানেল নির্বাচন করুন।',
+      tvRemoteModeOn: 'টিভি রিমোট মোড: চালু',
+      tvRemoteModeOff: 'টিভি রিমোট মোড',
+      tvRemoteHint: 'অ্যারো কী নেভিগেট · Enter নির্বাচন · F ফুলস্ক্রিন · Esc তালিকা',
+      officialWebsiteBtn: 'অফিশিয়াল চ্যানেল ওয়েবসাইট খুলুন',
+      externalOnlyNotice: 'এই চ্যানেলটি সরাসরি তাদের অফিশিয়াল ওয়েবসাইটে দেখতে হবে।',
+      retryBtn: 'আবার চেষ্টা করুন',
+      fullscreenBtn: 'ফুলস্ক্রিন',
+      exitFullscreenBtn: 'ফুলস্ক্রিন বন্ধ করুন',
+      streamUnavailableTitle: 'স্ট্রিম অনুপলব্ধ',
+      streamUnavailableBody: 'এই মুহূর্তে অনুমোদিত স্ট্রিমটি চালু করা যাচ্ছে না। আবার চেষ্টা করুন অথবা অফিশিয়াল ওয়েবসাইট দেখুন।',
+      loadingStream: 'অফিশিয়াল সম্প্রচারে সংযুক্ত হচ্ছে...',
+      authorizedBadge: 'যাচাইকৃত অফিশিয়াল উৎস',
+      adNotice: 'স্পনসরড · ০ পয়েন্ট',
     },
     videosHub: {
       title: 'ভিডিও দেখুন',

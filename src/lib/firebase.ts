@@ -5,17 +5,37 @@ import {
   doc,
   getDocFromServer,
   getFirestore,
+  initializeFirestore,
 } from 'firebase/firestore';
 import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+const firestoreSettings =
+  typeof window !== 'undefined'
+    ? {
+        experimentalForceLongPolling: true,
+        experimentalLongPollingOptions: { timeoutSeconds: 25 },
+      }
+    : {};
+
+export const db = (() => {
+  try {
+    return initializeFirestore(
+      app,
+      firestoreSettings,
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+})();
+
 export const auth = getAuth(app);
 
 // Connect Firebase Emulator Suite only when explicitly enabled in local development
-if (import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true') {
+if (import.meta.env?.VITE_USE_FIREBASE_EMULATOR === 'true') {
   connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
   connectFirestoreEmulator(db, '127.0.0.1', 8080);
 }
@@ -23,7 +43,7 @@ if (import.meta.env.VITE_USE_FIREBASE_EMULATOR === 'true') {
 // Initialize Firebase App Check when a valid reCAPTCHA site key is configured
 const siteKey =
   (firebaseConfig as { recaptchaSiteKey?: string }).recaptchaSiteKey ||
-  import.meta.env.VITE_APP_CHECK_SITE_KEY ||
+  import.meta.env?.VITE_APP_CHECK_SITE_KEY ||
   '';
 
 if (typeof window !== 'undefined' && siteKey) {
@@ -38,18 +58,45 @@ if (typeof window !== 'undefined' && siteKey) {
 }
 
 export async function testConnection(): Promise<boolean> {
-  try {
+  const attempt = async (): Promise<boolean> => {
     await getDocFromServer(doc(db, 'test', 'connection'));
     return true;
+  };
+
+  try {
+    return await attempt();
   } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+    const message = error instanceof Error ? error.message : String(error);
+    const code = (error as { code?: string } | null)?.code;
+    if (code === 'permission-denied' || message.includes('Missing or insufficient permissions')) {
+      return true;
+    }
+
+    if (message.includes('the client is offline')) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        return false;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      try {
+        return await attempt();
+      } catch (retryError) {
+        const retryMsg = retryError instanceof Error ? retryError.message : String(retryError);
+        const retryCode = (retryError as { code?: string } | null)?.code;
+        if (retryCode === 'permission-denied' || retryMsg.includes('Missing or insufficient permissions')) {
+          return true;
+        }
+        if (retryMsg.includes('the client is offline')) {
+          console.error('Please check your Firebase configuration.');
+        }
+      }
     }
     return false;
   }
 }
 
-testConnection();
+if (typeof window !== 'undefined') {
+  void testConnection();
+}
 
 export enum OperationType {
   CREATE = 'create',

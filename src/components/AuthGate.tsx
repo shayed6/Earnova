@@ -11,6 +11,9 @@ export const AuthGate: React.FC = () => {
   const [searchParams] = useSearchParams();
   const {
     permissions,
+    authChecking,
+    lastError,
+    clearError,
     signInWithGoogle,
     loginWithEmail,
     registerWithEmail,
@@ -27,6 +30,10 @@ export const AuthGate: React.FC = () => {
         ? 'forgot'
         : 'login';
 
+  const rawNext = searchParams.get('next');
+  const safeNext =
+    rawNext && rawNext.startsWith('/') && !rawNext.startsWith('//') ? rawNext : null;
+
   const [tab, setTab] = useState<'login' | 'register' | 'forgot'>(initialTab);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -35,15 +42,32 @@ export const AuthGate: React.FC = () => {
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
-    if (permissions.isRegistered) {
-      const target = consumeRedirectPath() || '/dashboard';
+    if (!authChecking && permissions.isRegistered) {
+      const pending = consumeRedirectPath();
+      if (permissions.isAdmin) {
+        navigate('/rw-ops-9x4k', { replace: true });
+        return;
+      }
+      const candidate = pending || safeNext;
+      const target =
+        candidate && candidate !== '/auth' && candidate !== '/'
+          ? candidate
+          : '/dashboard';
       navigate(target, { replace: true });
     }
-  }, [permissions.isRegistered, consumeRedirectPath, navigate]);
+  }, [
+    authChecking,
+    permissions.isRegistered,
+    permissions.isAdmin,
+    consumeRedirectPath,
+    navigate,
+    safeNext,
+  ]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
+    clearError();
     if (tab === 'login') {
       const res = await loginWithEmail(email, password);
       if (!res.ok) setFeedback({ ok: false, text: res.message });
@@ -62,6 +86,7 @@ export const AuthGate: React.FC = () => {
 
   const handleGoogle = async () => {
     setFeedback(null);
+    clearError();
     const res = await signInWithGoogle();
     if (!res.ok) setFeedback({ ok: false, text: res.message });
   };
@@ -185,15 +210,15 @@ export const AuthGate: React.FC = () => {
             </button>
           </div>
 
-          {feedback && (
+          {(feedback || lastError) && (
             <div
               className={`mb-5 rounded-xl p-3.5 text-xs font-medium border ${
-                feedback.ok
+                feedback?.ok
                   ? 'bg-[#16A36A]/10 border-[#16A36A]/25 text-[#16A36A]'
                   : 'bg-[#E34B5B]/10 border-[#E34B5B]/25 text-[#E34B5B]'
               }`}
             >
-              {feedback.text}
+              {feedback?.text || lastError}
             </div>
           )}
 

@@ -1,10 +1,10 @@
 {
-  "name": "crestpoints-workers",
+  "name": "earnova-workers",
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "wrangler dev ../wrangler.toml",
-    "deploy": "wrangler deploy ../wrangler.toml",
+    "dev": "wrangler dev --config ../wrangler.toml",
+    "deploy": "wrangler deploy --config ../wrangler.toml",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
