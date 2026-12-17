@@ -162,6 +162,29 @@ function validateAdminDecimalSetting(value: unknown, min: number, max: number, f
   return Math.round(n * 100) / 100;
 }
 
+function hasEnvValue(value?: string): boolean {
+  return Boolean((value || '').trim());
+}
+
+const REQUIRED_RUNTIME_SECRETS = [
+  'ADMIN_EMAIL',
+  'FIREBASE_SA_CLIENT_EMAIL',
+  'FIREBASE_SA_PRIVATE_KEY',
+  'FIREBASE_PROJECT_ID',
+] as const;
+
+function getRequiredEnvPresence(env: WorkersEnv) {
+  return {
+    ADMIN_EMAIL: hasEnvValue(env.ADMIN_EMAIL),
+    FIREBASE_SA_CLIENT_EMAIL: hasEnvValue(env.FIREBASE_SA_CLIENT_EMAIL),
+    FIREBASE_SA_PRIVATE_KEY: hasEnvValue(env.FIREBASE_SA_PRIVATE_KEY),
+    FIREBASE_PROJECT_ID: hasEnvValue(env.FIREBASE_PROJECT_ID),
+    FIRESTORE_DATABASE_ID: hasEnvValue(env.FIRESTORE_DATABASE_ID),
+    ALLOWED_ORIGINS: hasEnvValue(env.ALLOWED_ORIGINS),
+    ENVIRONMENT: hasEnvValue(env.ENVIRONMENT),
+  };
+}
+
 export async function handleApiRequest(
   request: Request,
   env: WorkersEnv,
@@ -176,9 +199,22 @@ export async function handleApiRequest(
     return new Response(null, { status: 204, headers: buildCorsHeaders(corsOrigin) });
   }
 
-  // Health probe
+  // Health probe (no-store boolean secret readiness; never exposes secret values)
   if (path === '/api/health' && method === 'GET') {
-    return jsonResponse({ ok: true, runtime: 'cloudflare-workers', plan: 'firebase-spark' }, 200, corsOrigin);
+    const secrets = getRequiredEnvPresence(env);
+    const missing = REQUIRED_RUNTIME_SECRETS.filter((key) => !secrets[key]);
+    return jsonResponse(
+      {
+        ok: missing.length === 0,
+        runtime: 'cloudflare-workers',
+        plan: 'firebase-spark',
+        ...secrets,
+        secrets,
+        missing,
+      },
+      200,
+      corsOrigin
+    );
   }
 
   const db: FirestoreStore = injectedDb || new FirestoreRestClient(env);
@@ -433,6 +469,19 @@ export async function handleApiRequest(
   }
 
   const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
+  if (!hasEnvValue(env.FIREBASE_PROJECT_ID)) {
+    return jsonResponse(
+      {
+        ok: false,
+        code: 'FIREBASE_SA_NOT_CONFIGURED',
+        error: 'config_missing: FIREBASE_PROJECT_ID',
+        missing: ['FIREBASE_PROJECT_ID'],
+      },
+      503,
+      corsOrigin
+    );
+  }
+
   let authUser: VerifiedFirebaseToken;
   try {
     authUser = await verifyFirebaseIdToken(authHeader.slice(7).trim(), env.FIREBASE_PROJECT_ID);
@@ -875,7 +924,12 @@ export async function handleApiRequest(
 
       if (!(env.ADMIN_EMAIL || '').trim()) {
         return jsonResponse(
-          { ok: false, error: 'Admin access is not configured on the server.' },
+          {
+            ok: false,
+            code: 'config_missing',
+            error: 'config_missing: ADMIN_EMAIL (Admin access is not configured on the server.)',
+            missing: ['ADMIN_EMAIL'],
+          },
           403,
           corsOrigin
         );
@@ -1635,7 +1689,21 @@ export async function handleApiRequest(
     return jsonResponse({ ok: false, error: 'Route not found.' }, 404, corsOrigin);
   } catch (err) {
     if (err instanceof FirebaseServiceAccountError) {
-      return jsonResponse({ ok: false, code: err.code, error: err.message }, err.httpStatus, corsOrigin);
+      const missingList = err.missing.length > 0 ? err.missing : undefined;
+      return jsonResponse(
+        {
+          ok: false,
+          code: err.code,
+          error:
+            err.code === 'FIREBASE_SA_NOT_CONFIGURED' && missingList
+              ? `config_missing: ${missingList.join(', ')}`
+              : err.message,
+          message: err.message,
+          ...(missingList ? { missing: missingList } : {}),
+        },
+        err.httpStatus,
+        corsOrigin
+      );
     }
     const message = err instanceof Error ? err.message : 'Internal server error.';
     const status =

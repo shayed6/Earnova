@@ -515,7 +515,8 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
       if (
         raw.includes('FIREBASE_SA_NOT_CONFIGURED') ||
-        raw.includes('FIREBASE_SA_CLIENT_EMAIL and FIREBASE_SA_PRIVATE_KEY')
+        raw.includes('FIREBASE_SA_CLIENT_EMAIL and FIREBASE_SA_PRIVATE_KEY') ||
+        raw.includes('config_missing')
       ) {
         return 'Server configuration required: Set FIREBASE_SA_CLIENT_EMAIL and FIREBASE_SA_PRIVATE_KEY in Cloudflare Workers Secrets (earnova).';
       }

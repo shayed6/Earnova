@@ -29,6 +29,10 @@ const JWK_ENDPOINT =
 
 let cachedJwks: { keys: GoogleJwk[]; expiresAt: number } | null = null;
 
+export function clearFirebaseJwkCache(): void {
+  cachedJwks = null;
+}
+
 function base64UrlToUint8Array(input: string): Uint8Array {
   const padded = input.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(input.length / 4) * 4, '=');
   const raw = atob(padded);

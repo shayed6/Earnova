@@ -62,7 +62,8 @@ export class FirebaseServiceAccountError extends Error {
       | 'FIREBASE_SA_AUTH_FAILED'
       | 'FIRESTORE_PERMISSION_DENIED',
     message: string,
-    public readonly httpStatus = 503
+    public readonly httpStatus = 503,
+    public readonly missing: string[] = []
   ) {
     super(message);
     this.name = 'FirebaseServiceAccountError';
@@ -166,19 +167,17 @@ export async function getGoogleAccessToken(env: WorkersEnv): Promise<string> {
   const clientEmail = normalizeSecretValue(env.FIREBASE_SA_CLIENT_EMAIL);
   const privateKey = normalizePrivateKeyPem(env.FIREBASE_SA_PRIVATE_KEY || '');
 
-  if (!projectId) {
-    throw new FirebaseServiceAccountError(
-      'FIREBASE_SA_NOT_CONFIGURED',
-      'FIREBASE_PROJECT_ID is not configured in Cloudflare Workers.',
-      503
-    );
-  }
+  const missing: string[] = [];
+  if (!projectId) missing.push('FIREBASE_PROJECT_ID');
+  if (!clientEmail) missing.push('FIREBASE_SA_CLIENT_EMAIL');
+  if (!privateKey) missing.push('FIREBASE_SA_PRIVATE_KEY');
 
-  if (!clientEmail || !privateKey) {
+  if (missing.length > 0) {
     throw new FirebaseServiceAccountError(
       'FIREBASE_SA_NOT_CONFIGURED',
-      'FIREBASE_SA_CLIENT_EMAIL and FIREBASE_SA_PRIVATE_KEY are not configured in Cloudflare Workers.',
-      503
+      `${missing.join(' and ')} ${missing.length === 1 ? 'is' : 'are'} not configured in Cloudflare Workers.`,
+      503,
+      missing
     );
   }
 

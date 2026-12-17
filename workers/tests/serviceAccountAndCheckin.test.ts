@@ -10,6 +10,7 @@ import {
   WorkersEnv,
 } from '../src/repositories/firestoreRest';
 import { handleApiRequest } from '../src/router';
+import { clearFirebaseJwkCache } from '../src/security/firebaseJwt';
 import { CONFIRMED_DEFAULTS_X100000, processDailyCheckin } from '../src/services/rewardEngine';
 import { AtomicWrite, FirestoreStore } from '../src/repositories/firestoreRest';
 
@@ -422,4 +423,115 @@ test('5. Daily Login reward is flat 0.02 pts (2000 units) once per Asia/Dhaka da
   assert.equal(afterGap.streakCount, 1);
   assert.equal(afterGap.bonusType, 'daily');
   assert.equal(afterGap.rewardPoints_x100000, 2000);
+});
+
+test('6. /api/health reports boolean secret presence (no-store, zero leaked values) and missing secrets fail safely', async () => {
+  clearGoogleAccessTokenCache();
+  clearFirebaseJwkCache();
+  const projectId = 'isometric-hub-3c62s';
+  const { jwkResponse, signUserJwt } = await createFirebaseJwtSigner(projectId);
+  const userJwt = await signUserJwt('usr_health_1', 'user@example.com');
+  const originalFetch = globalThis.fetch;
+
+  globalThis.fetch = (async (input: RequestInfo | URL) => {
+    const urlStr = typeof input === 'string' ? input : input.toString();
+    if (urlStr.includes('securetoken@system.gserviceaccount.com')) {
+      return new Response(JSON.stringify(jwkResponse), {
+        status: 200,
+        headers: { 'content-type': 'application/json', 'cache-control': 'max-age=3600' },
+      });
+    }
+    throw new Error(`Unexpected external fetch: ${urlStr}`);
+  }) as typeof fetch;
+
+  try {
+    const secretSentinelEmail = 'firebase-adminsdk-sentinel@isometric-hub-3c62s.iam.gserviceaccount.com';
+    const secretSentinelAdmin = 'owner-secret-check@example.com';
+
+    // Partial env -> /api/health returns boolean flags only, zero secret strings, no-store header
+    const healthRes = await handleApiRequest(
+      new Request('https://earnova.quizze.workers.dev/api/health', { method: 'GET' }),
+      {
+        FIREBASE_PROJECT_ID: projectId,
+        FIRESTORE_DATABASE_ID: 'ai-studio-20cc26bf-c85e-498e-a146-465915c36306',
+        FIREBASE_SA_CLIENT_EMAIL: secretSentinelEmail,
+        ADMIN_EMAIL: secretSentinelAdmin,
+      }
+    );
+    assert.equal(healthRes.status, 200);
+    assert.match(healthRes.headers.get('Cache-Control') || '', /no-store/);
+    const rawHealthText = await healthRes.text();
+    assert.equal(rawHealthText.includes(secretSentinelEmail), false);
+    assert.equal(rawHealthText.includes(secretSentinelAdmin), false);
+    assert.equal(rawHealthText.includes(projectId), false);
+
+    const healthJson = JSON.parse(rawHealthText) as {
+      ok: boolean;
+      ADMIN_EMAIL: boolean;
+      FIREBASE_SA_CLIENT_EMAIL: boolean;
+      FIREBASE_SA_PRIVATE_KEY: boolean;
+      FIREBASE_PROJECT_ID: boolean;
+      FIRESTORE_DATABASE_ID: boolean;
+      ALLOWED_ORIGINS: boolean;
+      ENVIRONMENT: boolean;
+      missing: string[];
+    };
+    assert.equal(healthJson.ok, false);
+    assert.equal(healthJson.ADMIN_EMAIL, true);
+    assert.equal(healthJson.FIREBASE_SA_CLIENT_EMAIL, true);
+    assert.equal(healthJson.FIREBASE_SA_PRIVATE_KEY, false);
+    assert.equal(healthJson.FIREBASE_PROJECT_ID, true);
+    assert.equal(healthJson.FIRESTORE_DATABASE_ID, true);
+    assert.equal(healthJson.ALLOWED_ORIGINS, false);
+    assert.equal(healthJson.ENVIRONMENT, false);
+    assert.deepEqual(healthJson.missing, ['FIREBASE_SA_PRIVATE_KEY']);
+
+    // /api/wallet with only FIREBASE_SA_PRIVATE_KEY missing -> 503 listing only FIREBASE_SA_PRIVATE_KEY
+    const walletRes = await handleApiRequest(
+      new Request('https://earnova.quizze.workers.dev/api/wallet', {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${userJwt}` },
+      }),
+      {
+        FIREBASE_PROJECT_ID: projectId,
+        FIRESTORE_DATABASE_ID: 'ai-studio-20cc26bf-c85e-498e-a146-465915c36306',
+        FIREBASE_SA_CLIENT_EMAIL: secretSentinelEmail,
+      }
+    );
+    assert.equal(walletRes.status, 503);
+    const walletJson = (await walletRes.json()) as {
+      ok: boolean;
+      error: string;
+      missing?: string[];
+    };
+    assert.equal(walletJson.ok, false);
+    assert.match(walletJson.error, /config_missing/);
+    assert.deepEqual(walletJson.missing, ['FIREBASE_SA_PRIVATE_KEY']);
+
+    // /api/admin/me with missing ADMIN_EMAIL -> 403 listing ADMIN_EMAIL
+    const adminRes = await handleApiRequest(
+      new Request('https://earnova.quizze.workers.dev/api/admin/me', {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${userJwt}` },
+      }),
+      {
+        FIREBASE_PROJECT_ID: projectId,
+        FIRESTORE_DATABASE_ID: 'ai-studio-20cc26bf-c85e-498e-a146-465915c36306',
+        ADMIN_EMAIL: '',
+      },
+      new InMemoryCheckinStore()
+    );
+    assert.equal(adminRes.status, 403);
+    const adminJson = (await adminRes.json()) as {
+      ok: boolean;
+      error: string;
+      missing?: string[];
+    };
+    assert.equal(adminJson.ok, false);
+    assert.match(adminJson.error, /config_missing/);
+    assert.deepEqual(adminJson.missing, ['ADMIN_EMAIL']);
+  } finally {
+    globalThis.fetch = originalFetch;
+    clearGoogleAccessTokenCache();
+  }
 });
