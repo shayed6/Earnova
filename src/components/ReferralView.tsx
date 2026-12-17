@@ -224,7 +224,7 @@ export const ReferralView: React.FC = () => {
           <div className="font-bold text-[#0B1F45]">{t.referrals.rulesTitle}</div>
           <p>{settings.referralQualificationRule}</p>
           <p>
-            Qualifying earnings include Quiz Challenge, Games Arcade, Reward Video Ads, Daily Check-in, and Social Video milestones. Referral bonuses and admin adjustments do not count toward the {thresholdLabel} {t.common.pts} threshold, and redemptions never reduce qualifying points. Self-referrals, duplicate accounts, and referral loops are blocked server-side.
+            Qualifying earnings include Quiz Challenge, Live TV Watch Rewards, Reward Video Ads, Daily Login, and Social Video milestones. Referral bonuses and admin adjustments do not count toward the {thresholdLabel} {t.common.pts} threshold, and redemptions never reduce qualifying points. Self-referrals, duplicate accounts, and referral loops are blocked server-side.
           </p>
         </div>
       </div>

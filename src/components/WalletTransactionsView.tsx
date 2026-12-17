@@ -123,13 +123,14 @@ export const WalletTransactionsView: React.FC<{ focusLedger?: boolean }> = ({ fo
             >
               <option value="all">All Types</option>
               <option value="QUIZ_REWARD">QUIZ_REWARD</option>
-              <option value="GAME_REWARD">GAME_REWARD</option>
+              <option value="LIVE_TV_REWARD">LIVE_TV_REWARD</option>
               <option value="REWARD_VIDEO">REWARD_VIDEO</option>
               <option value="REFERRAL_REWARD">REFERRAL_REWARD</option>
               <option value="SOCIAL_VIDEO_REWARD">SOCIAL_VIDEO_REWARD</option>
               <option value="DAILY_CHECKIN">DAILY_CHECKIN</option>
               <option value="REDEMPTION">REDEMPTION</option>
               <option value="ADMIN_ADJUSTMENT">ADMIN_ADJUSTMENT</option>
+              <option value="GAME_REWARD">GAME_REWARD (Legacy)</option>
             </select>
           </div>
         </div>

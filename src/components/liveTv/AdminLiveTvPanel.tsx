@@ -24,7 +24,10 @@ import {
   LiveTvPermissionStatus,
   LiveTvPlaybackEvent,
   LiveTvStreamType,
+  TvRewardLedgerEntry,
+  TvViewingSession,
 } from '../../types/rewards';
+import { formatPointsX100000, fromPointsX100000, toPointsX100000 } from '../../utils/points';
 
 const ALL_TV_CATEGORIES = [
   'Bangladesh TV',
@@ -46,9 +49,10 @@ const PERMISSION_STATUSES: Array<{ value: LiveTvPermissionStatus; label: string 
   { value: 'rejected', label: 'Rejected' },
 ];
 
-type TvAdminSubTab = 'channels' | 'verification' | 'ads' | 'analytics' | 'settings';
+export type TvAdminSubTab = 'channels' | 'verification' | 'rewards' | 'ads' | 'analytics' | 'settings';
 
 interface AdminLiveTvPanelProps {
+  initialSubTab?: TvAdminSubTab;
   onFeedback: (feedback: { ok: boolean; text: string }) => void;
 }
 
@@ -72,8 +76,11 @@ const EMPTY_CHANNEL_FORM = {
   description: '',
 };
 
-export const AdminLiveTvPanel: React.FC<AdminLiveTvPanelProps> = ({ onFeedback }) => {
-  const [subTab, setSubTab] = useState<TvAdminSubTab>('channels');
+export const AdminLiveTvPanel: React.FC<AdminLiveTvPanelProps> = ({
+  initialSubTab = 'channels',
+  onFeedback,
+}) => {
+  const [subTab, setSubTab] = useState<TvAdminSubTab>(initialSubTab);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -87,6 +94,10 @@ export const AdminLiveTvPanel: React.FC<AdminLiveTvPanelProps> = ({ onFeedback }
     defaultCategory: 'all',
     enabledCategories: ALL_TV_CATEGORIES,
     featuredChannelIds: [],
+    rewardEnabled: true,
+    rewardPointsPerBlock_x100000: 100000,
+    eligibleSecondsPerBlock: 600,
+    dailyActiveLimitMinutes: 0,
     updatedAt: '',
   });
   const [analytics, setAnalytics] = useState<LiveTvAnalyticsSummary>({
@@ -98,10 +109,16 @@ export const AdminLiveTvPanel: React.FC<AdminLiveTvPanelProps> = ({ onFeedback }
     adPlacementViews: {},
   });
   const [recentEvents, setRecentEvents] = useState<LiveTvPlaybackEvent[]>([]);
+  const [recentSessions, setRecentSessions] = useState<TvViewingSession[]>([]);
+  const [recentRewardLedger, setRecentRewardLedger] = useState<TvRewardLedgerEntry[]>([]);
 
   const [form, setForm] = useState(EMPTY_CHANNEL_FORM);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [previewAdId, setPreviewAdId] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSubTab(initialSubTab);
+  }, [initialSubTab]);
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -113,6 +130,8 @@ export const AdminLiveTvPanel: React.FC<AdminLiveTvPanelProps> = ({ onFeedback }
       if (res.settings) setSettings(res.settings);
       if (res.analytics) setAnalytics(res.analytics);
       setRecentEvents(res.recentEvents || []);
+      setRecentSessions(res.recentSessions || []);
+      setRecentRewardLedger(res.recentRewardLedger || []);
     } catch (err) {
       onFeedback({
         ok: false,
@@ -293,6 +312,34 @@ export const AdminLiveTvPanel: React.FC<AdminLiveTvPanelProps> = ({ onFeedback }
     }
   };
 
+  const handleSaveWatchRewards = async () => {
+    setSaving(true);
+    try {
+      const res = await workersApi.updateAdminTvRewardSettings({
+        rewardEnabled: settings.rewardEnabled,
+        dailyActiveLimitMinutes: Math.max(0, Math.trunc(settings.dailyActiveLimitMinutes || 0)),
+        rewardPointsPerBlock_x100000: Math.max(0, Math.trunc(settings.rewardPointsPerBlock_x100000 || 100000)),
+        eligibleSecondsPerBlock: Math.max(60, Math.trunc(settings.eligibleSecondsPerBlock || 600)),
+      });
+      setSettings(res.settings);
+      onFeedback({
+        ok: true,
+        text:
+          res.settings.dailyActiveLimitMinutes > 0
+            ? `Live TV Watch Rewards saved (${res.settings.dailyActiveLimitMinutes} min/day cap).`
+            : 'Live TV Watch Rewards saved (rewards paused until dailyActiveLimitMinutes > 0).',
+      });
+      await loadOverview();
+    } catch (err) {
+      onFeedback({
+        ok: false,
+        text: err instanceof Error ? err.message : 'Failed to save Live TV Watch Reward settings.',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const updateAdRow = (placementId: string, updater: (cur: LiveTvAdvertisement) => LiveTvAdvertisement) => {
     setAdvertisements((prev) => prev.map((a) => (a.placementId === placementId ? updater(a) : a)));
   };
@@ -316,7 +363,7 @@ export const AdminLiveTvPanel: React.FC<AdminLiveTvPanelProps> = ({ onFeedback }
           <div>
             <h3 className="text-base font-bold text-[#0B1F45]">Rewardly Live TV Console</h3>
             <p className="text-[11px] text-[#0B1F45]/60">
-              Authorized channels, stream rights queue, ad placements, analytics &amp; global toggles (0 pts).
+              Authorized channels, stream rights queue, Watch Rewards (1 pt / 10 min), ad placements &amp; analytics.
             </p>
           </div>
         </div>
@@ -324,8 +371,9 @@ export const AdminLiveTvPanel: React.FC<AdminLiveTvPanelProps> = ({ onFeedback }
         <div className="flex flex-wrap gap-1.5">
           {(
             [
-              { id: 'channels', label: `Channels & Streams (${channels.length})`, icon: Tv },
-              { id: 'verification', label: `Verification Queue (${verificationQueue.length})`, icon: ShieldCheck },
+              { id: 'channels', label: `Channels (${channels.length})`, icon: Tv },
+              { id: 'verification', label: `Verification (${verificationQueue.length})`, icon: ShieldCheck },
+              { id: 'rewards', label: 'Watch Rewards', icon: Activity },
               { id: 'ads', label: `Ad Placements (${advertisements.length})`, icon: Activity },
               { id: 'analytics', label: 'Analytics', icon: BarChart3 },
               { id: 'settings', label: 'Global Settings', icon: Settings },
@@ -772,7 +820,146 @@ export const AdminLiveTvPanel: React.FC<AdminLiveTvPanelProps> = ({ onFeedback }
         </div>
       )}
 
-      {/* D: Advertisement Management (All 5 Placements) */}
+      {/* C2: Live TV Active Watch Rewards Settings & Ledger */}
+      {subTab === 'rewards' && (
+        <div className="space-y-6">
+          <div className="glass-surface rounded-3xl p-6 space-y-5 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h4 className="text-base font-bold text-[#0B1F45]">Live TV Watch Reward Rules</h4>
+                <p className="text-[#0B1F45]/60 mt-0.5">
+                  Registered users earn {formatPointsX100000(settings.rewardPointsPerBlock_x100000)} pt per {Math.floor((settings.eligibleSecondsPerBlock || 600) / 60)} active minutes. Daily limit defaults to 0 (pending Admin setup) until configured above 0.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void handleSaveWatchRewards()}
+                className="min-h-[38px] px-4 py-2 rounded-xl glossy-primary-btn text-white font-semibold disabled:opacity-50"
+              >
+                Save Watch Reward Settings
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <label className="p-4 rounded-2xl bg-white border border-[#174EA6]/12 flex items-center justify-between">
+                <span className="font-bold text-[#0B1F45]">Enable Watch Rewards</span>
+                <input
+                  type="checkbox"
+                  checked={settings.rewardEnabled}
+                  onChange={(e) => setSettings({ ...settings, rewardEnabled: e.target.checked })}
+                />
+              </label>
+
+              <div className="p-4 rounded-2xl bg-white border border-[#174EA6]/12">
+                <label className="block font-bold text-[#0B1F45] mb-1">Daily Active Limit (Minutes)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={720}
+                  value={settings.dailyActiveLimitMinutes}
+                  onChange={(e) =>
+                    setSettings({ ...settings, dailyActiveLimitMinutes: Math.max(0, Number(e.target.value) || 0) })
+                  }
+                  className="w-full h-9 px-3 rounded-xl bg-[#F4F7FC] border border-[#174EA6]/15 font-mono"
+                />
+              </div>
+
+              <div className="p-4 rounded-2xl bg-white border border-[#174EA6]/12">
+                <label className="block font-bold text-[#0B1F45] mb-1">Points per Block</label>
+                <input
+                  type="number"
+                  step={0.01}
+                  min={0}
+                  value={fromPointsX100000(settings.rewardPointsPerBlock_x100000)}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      rewardPointsPerBlock_x100000: toPointsX100000(Number(e.target.value) || 0),
+                    })
+                  }
+                  className="w-full h-9 px-3 rounded-xl bg-[#F4F7FC] border border-[#174EA6]/15 font-mono"
+                />
+              </div>
+
+              <div className="p-4 rounded-2xl bg-white border border-[#174EA6]/12">
+                <label className="block font-bold text-[#0B1F45] mb-1">Seconds per Block</label>
+                <input
+                  type="number"
+                  min={60}
+                  step={60}
+                  value={settings.eligibleSecondsPerBlock}
+                  onChange={(e) =>
+                    setSettings({
+                      ...settings,
+                      eligibleSecondsPerBlock: Math.max(60, Number(e.target.value) || 600),
+                    })
+                  }
+                  className="w-full h-9 px-3 rounded-xl bg-[#F4F7FC] border border-[#174EA6]/15 font-mono"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <div className="glass-surface rounded-3xl overflow-hidden">
+              <div className="px-5 py-4 border-b border-[#174EA6]/10 font-bold text-sm text-[#0B1F45]">
+                Recent Watch Reward Ledger ({recentRewardLedger.length})
+              </div>
+              {recentRewardLedger.length === 0 ? (
+                <div className="p-6 text-xs text-[#0B1F45]/60">No Live TV watch rewards credited yet.</div>
+              ) : (
+                <div className="divide-y divide-[#174EA6]/8 max-h-72 overflow-y-auto">
+                  {recentRewardLedger.map((entry) => (
+                    <div key={entry.ledgerId} className="px-5 py-3 flex items-center justify-between text-xs">
+                      <div>
+                        <div className="font-bold text-[#0B1F45]">
+                          {entry.channelName} · {entry.blocksAwarded} block(s)
+                        </div>
+                        <div className="font-mono text-[#0B1F45]/55">
+                          UID {entry.userId} · {entry.dhakaDate}
+                        </div>
+                      </div>
+                      <span className="font-mono font-bold text-[#16A36A] tabular-nums">
+                        +{formatPointsX100000(entry.pointsAwarded_x100000)} pts
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="glass-surface rounded-3xl overflow-hidden">
+              <div className="px-5 py-4 border-b border-[#174EA6]/10 font-bold text-sm text-[#0B1F45]">
+                Recent Active Viewing Sessions ({recentSessions.length})
+              </div>
+              {recentSessions.length === 0 ? (
+                <div className="p-6 text-xs text-[#0B1F45]/60">No active viewing sessions logged yet.</div>
+              ) : (
+                <div className="divide-y divide-[#174EA6]/8 max-h-72 overflow-y-auto">
+                  {recentSessions.map((sess) => (
+                    <div key={sess.sessionId} className="px-5 py-3 flex items-center justify-between text-xs">
+                      <div>
+                        <div className="font-bold text-[#0B1F45]">
+                          {sess.channelName} ({sess.deviceType})
+                        </div>
+                        <div className="font-mono text-[#0B1F45]/55">
+                          {sess.status} · {sess.eligibleSeconds}s · {sess.dhakaDate}
+                        </div>
+                      </div>
+                      <span className="font-mono font-bold text-[#174EA6] tabular-nums">
+                        +{formatPointsX100000(sess.pointsEarned_x100000)} pts
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* D: Advertisement Management (All 6 Placements) */}
       {subTab === 'ads' && (
         <div className="space-y-4">
           <div className="glass-surface rounded-3xl p-5 space-y-4">

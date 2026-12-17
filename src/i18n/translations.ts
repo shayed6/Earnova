@@ -7,7 +7,6 @@ export interface TranslationSchema {
     home: string;
     dashboard: string;
     quiz: string;
-    games: string;
     liveTv: string;
     videos: string;
     watchAds: string;
@@ -128,52 +127,13 @@ export interface TranslationSchema {
     scoreLabel: string;
     correctAnswerLabel: string;
   };
-  games: {
-    title: string;
-    subtitle: string;
-    dashboardTitle: string;
-    playedTodayLabel: string;
-    remainingTodayLabel: string;
-    earnedTodayLabel: string;
-    dailyLimitNote: string;
-    carriedSecondsLabel: string;
-    capReachedTitle: string;
-    capReachedDesc: string;
-    guestPlayNote: string;
-    guestCta: string;
-    playBtn: string;
-    backToLibraryBtn: string;
-    comingSoonBadge: string;
-    availableBadge: string;
-    activeStatus: string;
-    pausedStatus: string;
-    idlePausedNotice: string;
-    tabHiddenNotice: string;
-    rewardDisabledNotice: string;
-    gameOverTitle: string;
-    youWinTitle: string;
-    winTitle: string;
-    winDesc: string;
-    pausedOverlayTitle: string;
-    pausedOverlayDesc: string;
-    playAgainBtn: string;
-    keepPlayingBtn: string;
-    newGameBtn: string;
-    pauseBtn: string;
-    resumeBtn: string;
-    scoreLabel: string;
-    bestScoreLabel: string;
-    controlsHint: string;
-    adSlotBadge: string;
-    adSlotLabel: string;
-    adZeroPointsNote: string;
-    recentRewardsTitle: string;
-    earnRateBadge: string;
-  };
   liveTv: {
     title: string;
     subtitle: string;
-    zeroPointsNotice: string;
+    watchRewardsTitle: string;
+    watchRewardsRule: string;
+    watchRewardsPendingAdmin: string;
+    guestWatchRewardsNote: string;
     searchPlaceholder: string;
     allCategories: string;
     featuredHeading: string;
@@ -246,8 +206,6 @@ export interface TranslationSchema {
     currentStreak: string;
     days: string;
     dailyReward: string;
-    weeklyBonus: string;
-    monthlyBonus: string;
     history: string;
   };
   referrals: {
@@ -290,17 +248,21 @@ export interface TranslationSchema {
     title: string;
     subtitle: string;
     mobileRechargeTab: string;
-    giftCardsTab: string;
+    cashWithdrawalTab: string;
     selectOperator: string;
     phoneLabel: string;
     selectAmount: string;
     requiredPoints: string;
     submitRecharge: string;
     manualFulfillmentNote: string;
-    giftCardCatalog: string;
-    redeemCardBtn: string;
-    outOfStock: string;
+    withdrawalMethodLabel: string;
+    withdrawalAccountLabel: string;
+    withdrawalPointsLabel: string;
+    submitWithdrawal: string;
+    withdrawalManualNote: string;
+    withdrawalDisabledNote: string;
     historyTitle: string;
+    withdrawalHistoryTitle: string;
   };
   leaderboardView: {
     title: string;
@@ -338,11 +300,10 @@ export const translations: Record<Language, TranslationSchema> = {
       home: 'Home',
       dashboard: 'Dashboard',
       quiz: 'Quiz',
-      games: 'Games',
       liveTv: 'Live TV',
       videos: 'Watch Videos',
       watchAds: 'Watch & Earn',
-      checkin: 'Daily Check-in',
+      checkin: 'Daily Login',
       socialVideo: 'Social Video',
       referrals: 'Refer & Earn',
       wallet: 'Wallet',
@@ -384,9 +345,9 @@ export const translations: Record<Language, TranslationSchema> = {
       continueAsGuest: 'Continue as Guest',
     },
     guestHome: {
-      heroTitle: 'Play Quizzes, Watch Videos, and Earn Real Rewards',
+      heroTitle: 'Play Quizzes, Watch Live TV, and Earn Real Rewards',
       heroSubtitle:
-        'Explore Rewardly instantly as a Guest—test your knowledge on timed quizzes, watch curated videos, and check the live leaderboard. Create a free account anytime to earn points for Bangladesh mobile recharge and global gift cards.',
+        'Explore Rewardly instantly as a Guest—test your knowledge on timed quizzes, stream authorized Bangladesh & international Live TV, and check the live leaderboard. Create a free account anytime to earn points for Bangladesh mobile recharge and cash withdrawal.',
       playAsGuest: 'Play as Guest',
       loginBtn: 'Login',
       signUpBtn: 'Sign Up',
@@ -398,7 +359,7 @@ export const translations: Record<Language, TranslationSchema> = {
     conversionModal: {
       title: 'Create your free account to unlock rewards!',
       subtitle:
-        'Guest Mode lets you play quizzes and watch public videos for fun. Sign in or create a free Rewardly account to earn points, track your wallet, and redeem mobile recharge or gift cards.',
+        'Guest Mode lets you play quizzes, watch Live TV, and explore public videos for fun. Sign in or create a free Rewardly account to earn points, track your wallet, and request mobile recharge or cash withdrawal.',
       featureNotice: 'You will be taken directly to your requested feature after signing in.',
       loginBtn: 'Login',
       createAccountBtn: 'Create Account',
@@ -407,7 +368,7 @@ export const translations: Record<Language, TranslationSchema> = {
     auth: {
       welcomeTitle: 'Play. Learn. Earn.',
       welcomeSubtitle:
-        'Complete daily check-ins, server-verified quizzes, referrals, and eligible social milestones for Bangladesh mobile recharge and global gift cards.',
+        'Claim daily login rewards, answer server-verified quizzes, watch Live TV, invite friends, and redeem points for Bangladesh mobile recharge and cash withdrawal.',
       loginTab: 'Login',
       registerTab: 'Create Account',
       forgotTab: 'Reset Password',
@@ -430,17 +391,17 @@ export const translations: Record<Language, TranslationSchema> = {
       lifetimeEarned: 'Lifetime Earned',
       todayEarnings: "Today's Earnings",
       dailyProgress: 'Daily Earning Cap',
-      checkinStreak: 'Check-in Streak',
+      checkinStreak: 'Consecutive Days',
       referralCount: 'Qualified Referrals',
       quickActions: 'Earn & Redeem Modules',
       recentTransactions: 'Recent Ledger Activity',
       viewAll: 'View Full Ledger',
-      claimCheckin: 'Claim Daily Check-in',
-      checkedInToday: 'Checked in for today',
+      claimCheckin: 'Claim Daily Login (+0.02 pts)',
+      checkedInToday: 'Claimed for today',
     },
     quiz: {
       title: 'Quiz Challenge',
-      subtitle: 'Timed multiple-choice knowledge challenges across Bangladesh and global topics.',
+      subtitle: 'Earn 0.25 points per correct answer (up to 100 questions per Asia/Dhaka day).',
       categories: 'Categories',
       difficulty: 'Difficulty',
       easy: 'Easy',
@@ -465,52 +426,15 @@ export const translations: Record<Language, TranslationSchema> = {
       scoreLabel: 'Session Score',
       correctAnswerLabel: 'Correct Answer',
     },
-    games: {
-      title: 'Rewardly Games Arcade',
-      subtitle: 'Play brain-training games and earn 0.025 points per verified active minute (max 500 min / 12.50 pts per Asia/Dhaka day).',
-      dashboardTitle: 'Daily Games Activity (Asia/Dhaka)',
-      playedTodayLabel: 'Active Time Today',
-      remainingTodayLabel: 'Remaining Daily Cap',
-      earnedTodayLabel: 'Game Points Today',
-      dailyLimitNote: 'Earn 0.025 pts per complete 60s of verified active gameplay · Resets daily at 00:00 Asia/Dhaka.',
-      carriedSecondsLabel: 'Carried Active Seconds',
-      capReachedTitle: 'Daily Game Reward Limit Reached (500 min / 12.50 pts)',
-      capReachedDesc: 'You reached today’s verified reward cap. You can continue playing for fun at 0 extra points until tomorrow (Asia/Dhaka).',
-      guestPlayNote: 'Guest Mode: Play 2048 freely! Create your free account to earn 0.025 points per active minute.',
-      guestCta: 'Create your free account to earn rewards while playing!',
-      playBtn: 'Play Now',
-      backToLibraryBtn: 'Back to Games Library',
-      comingSoonBadge: 'Coming Soon',
-      availableBadge: 'Playable',
-      activeStatus: 'Active Gameplay Verified',
-      pausedStatus: 'Session Paused',
-      idlePausedNotice: 'Timer paused due to inactivity. Make a move to resume active minute tracking.',
-      tabHiddenNotice: 'Timer paused while tab or window is inactive.',
-      rewardDisabledNotice: 'Game point rewards are currently paused by Admin; you can still play freely.',
-      gameOverTitle: 'No Moves Left — Game Over',
-      youWinTitle: '2048 Tile Reached!',
-      winTitle: '2048 Tile Reached!',
-      winDesc: 'You combined matching tiles to reach 2048! Keep going for an even higher score.',
-      pausedOverlayTitle: 'Game Paused',
-      pausedOverlayDesc: 'Active gameplay reward timing is paused while you take a break.',
-      playAgainBtn: 'Play Again',
-      keepPlayingBtn: 'Keep Playing',
-      newGameBtn: 'New Game',
-      pauseBtn: 'Pause',
-      resumeBtn: 'Resume',
-      scoreLabel: 'Score',
-      bestScoreLabel: 'Best',
-      controlsHint: 'Use Arrow keys, WASD, or swipe across the board to slide & merge tiles.',
-      adSlotBadge: 'Ad',
-      adSlotLabel: 'Sponsored Placement',
-      adZeroPointsNote: 'Banner slot · 0 points',
-      recentRewardsTitle: 'Recent Verified Game Rewards',
-      earnRateBadge: '0.025 pts / active min',
-    },
     liveTv: {
       title: 'Rewardly Live TV',
-      subtitle: 'Watch authorized, officially licensed public live streams across Bangladesh & international channels.',
-      zeroPointsNotice: 'Entertainment streaming only · Watching Live TV awards 0 Rewardly points.',
+      subtitle: 'Stream authorized Bangladesh TV, International TV, and Sports TV live channels.',
+      watchRewardsTitle: 'Live TV Active Watch Rewards',
+      watchRewardsRule: 'Earn 1 point per 10 minutes of verified active playback · 0 points for ad views.',
+      watchRewardsPendingAdmin:
+        'Free streaming is active. Watch reward points are paused until the Admin configures the daily watch limit.',
+      guestWatchRewardsNote:
+        'Guest Mode: Stream authorized channels freely (0 points). Sign in to track active Live TV watch rewards.',
       searchPlaceholder: 'Search verified channels, country, or language...',
       allCategories: 'All Categories',
       featuredHeading: 'Featured Channels',
@@ -585,16 +509,14 @@ export const translations: Record<Language, TranslationSchema> = {
       campaignDisabledNotice: 'Reward Video Ads campaign is currently paused by Admin.',
     },
     checkin: {
-      title: 'Daily Check-in',
-      subtitle: 'Validated against Bangladesh Standard Time (Asia/Dhaka) to prevent duplicate claims.',
-      claimNow: 'Claim Today’s Check-in',
+      title: 'Daily Login Reward',
+      subtitle: 'Earn 0.02 points once per Asia/Dhaka calendar day with server-side idempotency protection.',
+      claimNow: 'Claim Daily Login (+0.02 pts)',
       claimedToday: 'Already Claimed Today (Asia/Dhaka)',
-      currentStreak: 'Current Streak',
+      currentStreak: 'Consecutive Days',
       days: 'days',
-      dailyReward: 'Daily Reward',
-      weeklyBonus: '7-Day Streak Bonus',
-      monthlyBonus: '30-Day Streak Bonus',
-      history: 'Check-in History',
+      dailyReward: 'Daily Login Reward',
+      history: 'Daily Login History',
     },
     referrals: {
       title: 'Refer & Earn',
@@ -627,27 +549,33 @@ export const translations: Record<Language, TranslationSchema> = {
     },
     wallet: {
       title: 'Points Wallet',
-      subtitle: 'Server-controlled balances and immutable ledger records.',
+      subtitle: 'Server-controlled balances and immutable ledger records (100 pts = BDT 0.50).',
       ledgerTitle: 'Immutable Transaction Ledger',
       conversionRate: 'Current Conversion Rate',
       immutableNotice: 'Wallet balances are updated exclusively via atomic server-side Cloudflare Workers commits.',
     },
     redeem: {
       title: 'Redeem Rewards',
-      subtitle: 'Redeem available points for Bangladesh mobile recharge or global gift cards.',
+      subtitle: 'Redeem points via Bangladesh Mobile Recharge (min 10,000 pts) or Cash Withdrawal (min 100,000 pts).',
       mobileRechargeTab: 'Mobile Recharge (BD)',
-      giftCardsTab: 'Gift Card Store',
+      cashWithdrawalTab: 'Cash Withdrawal',
       selectOperator: 'Select Telecom Operator',
       phoneLabel: 'Bangladesh Mobile Number',
       selectAmount: 'Recharge Amount (BDT)',
       requiredPoints: 'Points Required',
       submitRecharge: 'Submit Recharge Request',
       manualFulfillmentNote:
-        'No automated telecom aggregator API is connected; requests enter Pending status for Admin fulfillment and are never marked successful prematurely.',
-      giftCardCatalog: 'Digital Gift Card Catalog',
-      redeemCardBtn: 'Request Gift Card',
-      outOfStock: 'Out of Stock',
-      historyTitle: 'Redemption History',
+        'Requests require Admin manual top-up verification and enter Pending status first. No fake instant telecom gateway is simulated.',
+      withdrawalMethodLabel: 'Select Cash Withdrawal Method',
+      withdrawalAccountLabel: 'Wallet Account Number (BD Mobile)',
+      withdrawalPointsLabel: 'Points to Withdraw',
+      submitWithdrawal: 'Submit Cash Withdrawal',
+      withdrawalManualNote:
+        'Cash withdrawals enter Pending status for manual Admin verification and disbursement before completion.',
+      withdrawalDisabledNote:
+        'Cash withdrawal methods are pending Admin configuration. Once the Admin enables bKash or Nagad, you can submit requests from 100,000 pts (BDT 500.00).',
+      historyTitle: 'Mobile Recharge History',
+      withdrawalHistoryTitle: 'Cash Withdrawal History',
     },
     leaderboardView: {
       title: 'Public Leaderboard',
@@ -664,7 +592,7 @@ export const translations: Record<Language, TranslationSchema> = {
     },
     admin: {
       title: 'Owner Operations Console',
-      subtitle: 'Single-owner operations, economy configuration, redemptions, and fraud monitoring.',
+      subtitle: 'Single-owner operations, economy configuration, redemptions, Live TV, and security audit.',
       restrictedNotice: 'Authorized single-owner session verified server-side via Cloudflare Workers.',
     },
     errors: {
@@ -683,11 +611,10 @@ export const translations: Record<Language, TranslationSchema> = {
       home: 'হোম',
       dashboard: 'ড্যাশবোর্ড',
       quiz: 'কুইজ',
-      games: 'গেমস',
       liveTv: 'লাইভ টিভি',
       videos: 'ভিডিও দেখুন',
       watchAds: 'বিজ্ঞাপন দেখুন',
-      checkin: 'দৈনিক চেক-ইন',
+      checkin: 'দৈনিক লগইন',
       socialVideo: 'সোশ্যাল ভিডিও',
       referrals: 'রেফার ও আয়',
       wallet: 'ওয়ালেট',
@@ -729,9 +656,9 @@ export const translations: Record<Language, TranslationSchema> = {
       continueAsGuest: 'গেস্ট হিসেবে চালিয়ে যান',
     },
     guestHome: {
-      heroTitle: 'কুইজ খেলুন, ভিডিও দেখুন এবং আসল রিওয়ার্ড অর্জন করুন',
+      heroTitle: 'কুইজ খেলুন, লাইভ টিভি দেখুন এবং আসল রিওয়ার্ড অর্জন করুন',
       heroSubtitle:
-        'লগইন ছাড়াই গেস্ট হিসেবে কুইজ খেলুন, পাবলিক ভিডিও দেখুন এবং লিডারবোর্ড দেখুন। মোবাইল রিচার্জ ও গিফট কার্ডের জন্য পয়েন্ট আয় করতে ফ্রি অ্যাকাউন্ট তৈরি করুন।',
+        'লগইন ছাড়াই গেস্ট হিসেবে কুইজ খেলুন, অনুমোদিত বাংলাদেশি ও আন্তর্জাতিক লাইভ টিভি দেখুন এবং লিডারবোর্ড দেখুন। মোবাইল রিচার্জ ও নগদ উত্তোলনের জন্য পয়েন্ট আয় করতে ফ্রি অ্যাকাউন্ট তৈরি করুন।',
       playAsGuest: 'গেস্ট হিসেবে খেলুন',
       loginBtn: 'লগইন',
       signUpBtn: 'সাইন আপ',
@@ -743,7 +670,7 @@ export const translations: Record<Language, TranslationSchema> = {
     conversionModal: {
       title: 'রিওয়ার্ড আনলক করতে আপনার ফ্রি অ্যাকাউন্ট তৈরি করুন!',
       subtitle:
-        'গেস্ট মোডে আপনি শুধুমাত্র বিনোদনের জন্য কুইজ ও পাবলিক ভিডিও দেখতে পারবেন। পয়েন্ট আয় ও রিডিম করতে লগইন বা ফ্রি অ্যাকাউন্ট তৈরি করুন।',
+        'গেস্ট মোডে আপনি শুধুমাত্র বিনোদনের জন্য কুইজ, লাইভ টিভি ও পাবলিক ভিডিও দেখতে পারবেন। পয়েন্ট আয় করে মোবাইল রিচার্জ ও নগদ উত্তোলন করতে ফ্রি অ্যাকাউন্ট তৈরি করুন।',
       featureNotice: 'লগইন করার পর আপনাকে সরাসরি আপনার কাঙ্ক্ষিত ফিচারে নিয়ে যাওয়া হবে।',
       loginBtn: 'লগইন',
       createAccountBtn: 'অ্যাকাউন্ট তৈরি করুন',
@@ -752,7 +679,7 @@ export const translations: Record<Language, TranslationSchema> = {
     auth: {
       welcomeTitle: 'খেলুন। শিখুন। আয় করুন।',
       welcomeSubtitle:
-        'দৈনিক চেক-ইন, সার্ভার-যাচাইকৃত কুইজ, রেফারেল ও সোশ্যাল ভিডিও মাইলস্টোন থেকে পয়েন্ট আয় করে মোবাইল রিচার্জ ও গিফট কার্ড নিন।',
+        'দৈনিক লগইন রিওয়ার্ড, কুইজ, লাইভ টিভি, রেফারেল ও সোশ্যাল ভিডিও মাইলস্টোন থেকে পয়েন্ট আয় করে মোবাইল রিচার্জ ও নগদ উত্তোলন করুন।',
       loginTab: 'লগইন',
       registerTab: 'নতুন অ্যাকাউন্ট',
       forgotTab: 'পাসওয়ার্ড রিসেট',
@@ -775,17 +702,17 @@ export const translations: Record<Language, TranslationSchema> = {
       lifetimeEarned: 'সর্বমোট অর্জিত',
       todayEarnings: 'আজকের আয়',
       dailyProgress: 'দৈনিক আয়ের সীমা',
-      checkinStreak: 'চেক-ইন স্ট্রিক',
+      checkinStreak: 'ধারাবাহিক দিন',
       referralCount: 'যোগ্য রেফারেল',
       quickActions: 'আয় ও রিডিম মডিউল',
       recentTransactions: 'সাম্প্রতিক লেনদেন',
       viewAll: 'সম্পূর্ণ ইতিহাস দেখুন',
-      claimCheckin: 'দৈনিক চেক-ইন সংগ্রহ করুন',
-      checkedInToday: 'আজকের চেক-ইন সম্পন্ন',
+      claimCheckin: 'দৈনিক লগইন সংগ্রহ করুন (+০.০২)',
+      checkedInToday: 'আজকের রিওয়ার্ড সম্পন্ন',
     },
     quiz: {
       title: 'কুইজ চ্যালেঞ্জ',
-      subtitle: 'বাংলাদেশ ও আন্তর্জাতিক বিষয়ে সময়সীমাবদ্ধ কুইজ খেলুন।',
+      subtitle: 'প্রতিটি সঠিক উত্তরে ০.২৫ পয়েন্ট (এশিয়া/ঢাকা অনুযায়ী দিনে সর্বোচ্চ ১০০টি প্রশ্ন)।',
       categories: 'বিভাগসমূহ',
       difficulty: 'স্তর',
       easy: 'সহজ',
@@ -809,52 +736,15 @@ export const translations: Record<Language, TranslationSchema> = {
       scoreLabel: 'সেশন স্কোর',
       correctAnswerLabel: 'সঠিক উত্তর',
     },
-    games: {
-      title: 'রিওয়ার্ডলি গেমস আর্কেড',
-      subtitle: 'গেম খেলুন এবং প্রতি যাচাইকৃত সক্রিয় মিনিটে ০.০২৫ পয়েন্ট অর্জন করুন (এশিয়া/ঢাকা অনুযায়ী দৈনিক সর্বোচ্চ ৫০০ মিনিট / ১২.৫০ পয়েন্ট)।',
-      dashboardTitle: 'দৈনিক গেমস অগ্রগতি (এশিয়া/ঢাকা)',
-      playedTodayLabel: 'আজকের সক্রিয় সময়',
-      remainingTodayLabel: 'দৈনিক বাকি সীমা',
-      earnedTodayLabel: 'আজকের গেম পয়েন্ট',
-      dailyLimitNote: 'প্রতি সম্পূর্ণ ৬০ সেকেন্ডের সক্রিয় গেমপ্লেতে ০.০২৫ পয়েন্ট · প্রতিদিন রাত ১২:০০ (এশিয়া/ঢাকা) রিসেট হয়।',
-      carriedSecondsLabel: 'সংরক্ষিত সক্রিয় সেকেন্ড',
-      capReachedTitle: 'দৈনিক গেম রিওয়ার্ড সীমা পূর্ণ হয়েছে (৫০০ মিনিট / ১২.৫০ পয়েন্ট)',
-      capReachedDesc: 'আজকের রিওয়ার্ড সীমা শেষ হয়েছে। অতিরিক্ত পয়েন্ট ছাড়াই খেলা চালিয়ে যেতে পারেন; আগামীকাল আবার আয় শুরু হবে।',
-      guestPlayNote: 'গেস্ট মোড: বিনামূল্যে ২০৪৮ খেলুন! প্রতি সক্রিয় মিনিটে ০.০২৫ পয়েন্ট আয় করতে ফ্রি অ্যাকাউন্ট তৈরি করুন।',
-      guestCta: 'খেলার সময় রিওয়ার্ড অর্জন করতে আপনার ফ্রি অ্যাকাউন্ট তৈরি করুন!',
-      playBtn: 'এখনই খেলুন',
-      backToLibraryBtn: 'গেমস তালিকায় ফিরুন',
-      comingSoonBadge: 'শীঘ্রই আসছে',
-      availableBadge: 'খেলার উপযোগী',
-      activeStatus: 'সক্রিয় গেমপ্লে যাচাই হচ্ছে',
-      pausedStatus: 'খেলা বিরতিতে আছে',
-      idlePausedNotice: 'কোনো নড়াচড়া না থাকায় টাইমার বিরতিতে আছে। চালিয়ে যেতে একটি চাল দিন।',
-      tabHiddenNotice: 'ট্যাব বা উইন্ডো নিষ্ক্রিয় থাকায় টাইমার বিরতিতে আছে।',
-      rewardDisabledNotice: 'অ্যাডমিন কর্তৃক গেম রিওয়ার্ড সাময়িকভাবে বন্ধ আছে; আপনি বিনোদনের জন্য খেলতে পারেন।',
-      gameOverTitle: 'আর কোনো চাল নেই — গেম ওভার',
-      youWinTitle: '২০৪৮ টাইল সম্পন্ন!',
-      winTitle: '২০৪৮ টাইল সম্পন্ন!',
-      winDesc: 'আপনি ২০৪৮ টাইল তৈরি করেছেন! আরও বেশি স্কোরের জন্য খেলা চালিয়ে যান।',
-      pausedOverlayTitle: 'খেলা বিরতিতে আছে',
-      pausedOverlayDesc: 'বিরতির সময় সক্রিয় গেমপ্লে টাইমার বন্ধ থাকে।',
-      playAgainBtn: 'আবার খেলুন',
-      keepPlayingBtn: 'খেলা চালিয়ে যান',
-      newGameBtn: 'নতুন গেম',
-      pauseBtn: 'বিরতি',
-      resumeBtn: 'চালিয়ে যান',
-      scoreLabel: 'স্কোর',
-      bestScoreLabel: 'সর্বোচ্চ',
-      controlsHint: 'টাইল সরাতে অ্যারো কী, WASD বা বোর্ডে সোয়াইপ ব্যবহার করুন।',
-      adSlotBadge: 'বিজ্ঞাপন',
-      adSlotLabel: 'স্পনসরড বিজ্ঞাপন',
-      adZeroPointsNote: 'ব্যানার স্লট · ০ পয়েন্ট',
-      recentRewardsTitle: 'সাম্প্রতিক যাচাইকৃত গেম রিওয়ার্ড',
-      earnRateBadge: '০.০২৫ পয়েন্ট / সক্রিয় মিনিট',
-    },
     liveTv: {
       title: 'রিওয়ার্ডলি লাইভ টিভি',
-      subtitle: 'বাংলাদেশ ও আন্তর্জাতিক অনুমোদিত অফিশিয়াল লাইভ টিভি চ্যানেল উপভোগ করুন।',
-      zeroPointsNotice: 'শুধুমাত্র বিনোদনের জন্য · লাইভ টিভি দেখলে ০ পয়েন্ট যুক্ত হয়।',
+      subtitle: 'অনুমোদিত বাংলাদেশ টিভি, আন্তর্জাতিক টিভি এবং স্পোর্টস টিভি লাইভ উপভোগ করুন।',
+      watchRewardsTitle: 'লাইভ টিভি সক্রিয় দেখা রিওয়ার্ড',
+      watchRewardsRule: 'প্রতি ১০ মিনিট যাচাইকৃত সক্রিয় দেখায় ১ পয়েন্ট · বিজ্ঞাপন দেখায় ০ পয়েন্ট।',
+      watchRewardsPendingAdmin:
+        'ফ্রি লাইভ টিভি চালু আছে। অ্যাডমিন দৈনিক দেখার সীমা নির্ধারণ না করা পর্যন্ত রিওয়ার্ড পয়েন্ট বিরতিতে আছে।',
+      guestWatchRewardsNote:
+        'গেস্ট মোড: বিনামূল্যে লাইভ টিভি দেখুন (০ পয়েন্ট)। পয়েন্ট অর্জন করতে অ্যাকাউন্টে লগইন করুন।',
       searchPlaceholder: 'যাচাইকৃত চ্যানেল, দেশ বা ভাষা খুঁজুন...',
       allCategories: 'সকল বিভাগ',
       featuredHeading: 'নির্বাচিত চ্যানেল',
@@ -902,43 +792,41 @@ export const translations: Record<Language, TranslationSchema> = {
         'ব্যাকএন্ডে কোনো লাইভ অ্যাড প্রোভাইডার SSV কী যুক্ত নেই। আমরা ভুয়া বিজ্ঞাপন বা নকল পয়েন্ট যুক্ত করি না। লাইভ করতে Cloudflare Workers-এ SSV সিক্রেট কনফিগার করুন।',
       historyTitle: 'যাচাইকৃত বিজ্ঞাপন ইতিহাস',
       adBlockAdvisoryBadge: 'সতর্কবার্তা · শুধুমাত্র রিওয়ার্ড ভিডিও সাময়িকভাবে বন্ধ',
-      adBlockTitle: 'বিজ্ঞাপন ব্লক করা হয়েছে',
+      adBlockTitle: 'বিজ্ঞাপন ব্লক করা হয়েছে',
       adBlockBody:
         'Rewardly-এর বিজ্ঞাপন আমাদের প্ল্যাটফর্ম চালু রাখতে সাহায্য করে। Reward Video দেখতে অনুগ্রহ করে এই সাইটের জন্য AdBlock বন্ধ করুন এবং পেজটি Refresh করুন।',
       adBlockPrivacyNote:
         'গোপনীয়তা সুরক্ষিত: আমরা ব্রাউজার হিস্ট্রি বা এক্সটেনশন তালিকা সংগ্রহ করি না। কুইজ, ওয়ালেট, রেফারেল ও পাবলিক ভিডিও স্বাভাবিকভাবেই ব্যবহার করা যাবে।',
-      retryDetectionBtn: 'পুনরায় যাচাই করুন',
+      retryDetectionBtn: 'পুনরায় যাচাই করুন',
       retryingDetection: 'যাচাই হচ্ছে...',
       refreshPageBtn: 'পেজ Refresh করুন',
       adBlockBlockedBtn: 'AdBlock শনাক্ত হয়েছে',
       adBlockHelpToggle: 'বিভিন্ন ব্রাউজারে AdBlock বন্ধ করার নির্দেশিকা দেখুন',
       helpChromeTitle: 'Chrome / Edge (uBlock Origin, AdBlock Plus, AdGuard)',
       helpChromeSteps:
-        'ব্রাউজারের উপরের ডানদিকে AdBlock এক্সটেনশন আইকনে ক্লিক করুন, এই সাইটের জন্য বিজ্ঞাপন ব্লক বন্ধ করুন এবং Refresh বা পুনরায় যাচাই করুন বাটনে চাপুন।',
+        'ব্রাউজারের উপরের ডানদিকে AdBlock এক্সটেনশন আইকনে ক্লিক করুন, এই সাইটের জন্য বিজ্ঞাপন ব্লক বন্ধ করুন এবং Refresh বা পুনরায় যাচাই করুন বাটনে চাপুন।',
       helpBraveTitle: 'Brave ব্রাউজার (Brave Shields)',
       helpBraveSteps:
         'অ্যাড্রেস বারের সিংহ (Shields) আইকনে ট্যাপ করে এই সাইটের জন্য "Trackers & ads blocking" বন্ধ করুন এবং পেজ রিফ্রেশ করুন।',
       helpSafariTitle: 'Safari (Mac / iOS Content Blockers)',
       helpSafariSteps:
-        'Safari-তে অ্যাড্রেস বারের "aA" আইকন বা Settings for This Website-এ গিয়ে Content Blockers বন্ধ করুন।',
-      helpDnsTitle: 'Private DNS / VPN ফিল্টার (ভুল সতর্কতা এড়াতে)',
+        'Safari-তে অ্যাড্রেস বারের "aA" আইকন বা Settings for This Website-এ গিয়ে Content Blockers বন্ধ করুন।',
+      helpDnsTitle: 'Private DNS / VPN ফিল্টার (ভুল সতর্কতা এড়াতে)',
       helpDnsSteps:
-        'কোনো এক্সটেনশন না থাকলেও Private DNS (AdGuard/NextDNS) বা VPN বিজ্ঞাপন আটকাতে পারে। অনুগ্রহ করে সাইটটি অনুমতি দিন বা পুনরায় যাচাই করুন।',
+        'কোনো এক্সটেনশন না থাকলেও Private DNS (AdGuard/NextDNS) বা VPN বিজ্ঞাপন আটকাতে পারে। অনুগ্রহ করে সাইটটি অনুমতি দিন বা পুনরায় যাচাই করুন।',
       inconclusiveNote:
-        'সংযোগ বা ব্যাকগ্রাউন্ড ট্যাবের কারণে বিজ্ঞাপন যাচাই সম্পন্ন হয়নি। এটি কোনো শাস্তিমূলক অবস্থা নয়—যেকোনো সময় পুনরায় যাচাই করুন।',
+        'সংযোগ বা ব্যাকগ্রাউন্ড ট্যাবের কারণে বিজ্ঞাপন যাচাই সম্পন্ন হয়নি। এটি কোনো শাস্তিমূলক অবস্থা নয়—যেকোনো সময় পুনরায় যাচাই করুন।',
       campaignDisabledNotice: 'অ্যাডমিন কর্তৃক রিওয়ার্ড ভিডিও বিজ্ঞাপন ক্যাম্পেইন সাময়িকভাবে বন্ধ আছে।',
     },
     checkin: {
-      title: 'দৈনিক চেক-ইন',
-      subtitle: 'বাংলাদেশ সময় (এশিয়া/ঢাকা) অনুযায়ী দৈনিক যাচাইকৃত বোনাস।',
-      claimNow: 'আজকের চেক-ইন নিন',
-      claimedToday: 'আজকের চেক-ইন সম্পন্ন হয়েছে',
-      currentStreak: 'বর্তমান স্ট্রিক',
+      title: 'দৈনিক লগইন রিওয়ার্ড',
+      subtitle: 'বাংলাদেশ সময় (এশিয়া/ঢাকা) অনুযায়ী দিনে একবার ০.০২ পয়েন্ট।',
+      claimNow: 'আজকের ০.০২ পয়েন্ট নিন',
+      claimedToday: 'আজকের রিওয়ার্ড সম্পন্ন হয়েছে',
+      currentStreak: 'ধারাবাহিক দিন',
       days: 'দিন',
-      dailyReward: 'দৈনিক বোনাস',
-      weeklyBonus: '৭ দিনের বোনাস',
-      monthlyBonus: '৩০ দিনের বোনাস',
-      history: 'চেক-ইন ইতিহাস',
+      dailyReward: 'দৈনিক লগইন রিওয়ার্ড',
+      history: 'দৈনিক লগইন ইতিহাস',
     },
     referrals: {
       title: 'রেফার ও আয়',
@@ -971,27 +859,33 @@ export const translations: Record<Language, TranslationSchema> = {
     },
     wallet: {
       title: 'পয়েন্ট ওয়ালেট',
-      subtitle: 'সার্ভার-নিয়ন্ত্রিত ব্যালেন্স এবং অপরিবর্তনীয় লেনদেন খাতা।',
+      subtitle: 'সার্ভার-নিয়ন্ত্রিত ব্যালেন্স এবং অপরিবর্তনীয় লেনদেন খাতা (১০০ পয়েন্ট = ০.৫০ টাকা)।',
       ledgerTitle: 'লেনদেন খাতা (লেজার)',
       conversionRate: 'বর্তমান রূপান্তর হার',
       immutableNotice: 'ওয়ালেট ব্যালেন্স শুধুমাত্র Cloudflare Workers দ্বারা নিরাপদভাবে হালনাগাদ হয়।',
     },
     redeem: {
       title: 'রিওয়ার্ড রিডিম',
-      subtitle: 'আপনার পয়েন্ট দিয়ে বাংলাদেশ মোবাইল রিচার্জ বা ডিজিটাল গিফট কার্ড নিন।',
+      subtitle: 'মোবাইল রিচার্জ (সর্বনিম্ন ১০,০০০ পয়েন্ট / ৫০ টাকা) বা নগদ উত্তোলন (সর্বনিম্ন ১,০০,০০০ পয়েন্ট / ৫০০ টাকা)।',
       mobileRechargeTab: 'মোবাইল রিচার্জ (BD)',
-      giftCardsTab: 'গিফট কার্ড স্টোর',
+      cashWithdrawalTab: 'নগদ উত্তোলন',
       selectOperator: 'অপারেটর নির্বাচন করুন',
       phoneLabel: 'বাংলাদেশ মোবাইল নম্বর',
       selectAmount: 'রিচার্জ পরিমাণ (টাকা)',
       requiredPoints: 'প্রয়োজনীয় পয়েন্ট',
       submitRecharge: 'রিচার্জ অনুরোধ পাঠান',
       manualFulfillmentNote:
-        'স্বয়ংক্রিয় টেলিকম API যুক্ত না থাকলে অনুরোধ অপেক্ষমাণ অবস্থায় থাকবে এবং অ্যাডমিন যাচাই করে সম্পন্ন করবেন।',
-      giftCardCatalog: 'ডিজিটাল গিফট কার্ড ক্যাটালগ',
-      redeemCardBtn: 'গিফট কার্ড অনুরোধ করুন',
-      outOfStock: 'স্টক শেষ',
-      historyTitle: 'রিডেম্পশন ইতিহাস',
+        'স্বয়ংক্রিয় টেলিকম API যুক্ত না থাকায় অনুরোধ অপেক্ষমাণ অবস্থায় থাকবে এবং অ্যাডমিন যাচাই করে সম্পন্ন করবেন।',
+      withdrawalMethodLabel: 'উত্তোলন মাধ্যম নির্বাচন করুন',
+      withdrawalAccountLabel: 'মোবাইল ওয়ালেট নম্বর (বাংলাদেশ)',
+      withdrawalPointsLabel: 'উত্তোলনের পয়েন্ট পরিমাণ',
+      submitWithdrawal: 'নগদ উত্তোলন অনুরোধ পাঠান',
+      withdrawalManualNote:
+        'নগদ উত্তোলন অনুরোধগুলো অ্যাডমিন যাচাই করে ম্যানুয়ালি সম্পন্ন করবেন।',
+      withdrawalDisabledNote:
+        'নগদ উত্তোলন মাধ্যম (bKash / Nagad) বর্তমানে অ্যাডমিন দ্বারা সক্রিয় করার অপেক্ষায় আছে। সক্রিয় হলে ১,০০,০০০ পয়েন্ট (৫০০ টাকা) থেকে উত্তোলন করা যাবে।',
+      historyTitle: 'মোবাইল রিচার্জ ইতিহাস',
+      withdrawalHistoryTitle: 'নগদ উত্তোলন ইতিহাস',
     },
     leaderboardView: {
       title: 'পাবলিক লিডারবোর্ড',
@@ -1008,7 +902,7 @@ export const translations: Record<Language, TranslationSchema> = {
     },
     admin: {
       title: 'মালিক অপারেশনস কনসোল',
-      subtitle: 'একক-মালিকানাধীন ব্যবস্থাপনা, পয়েন্ট অর্থনীতি, রিচার্জ ও জালিয়াতি পর্যবেক্ষণ।',
+      subtitle: 'একক-মালিকানাধীন ব্যবস্থাপনা, পয়েন্ট অর্থনীতি, রিচার্জ, উত্তোলন ও লাইভ টিভি।',
       restrictedNotice: 'Cloudflare Workers-এ যাচাইকৃত একক অ্যাডমিন সেশন দ্বারা সুরক্ষিত।',
     },
     errors: {

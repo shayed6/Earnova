@@ -127,14 +127,14 @@ async function seedQuizQuestions(db: InMemoryFirestoreStore, count: number) {
       difficulty: 'easy',
       prompt: `Sample Question ${i}?`,
       options: ['A', 'B', 'C', 'D'],
-      points_x100000: 5000,
+      points_x100000: 25000,
       timeLimitSec: 30,
       active: true,
     });
     await db.setDoc('quiz_questions', id, {
       questionId: id,
       correctIndex: 1,
-      points_x100000: 5000,
+      points_x100000: 25000,
     });
   }
 }
@@ -154,32 +154,32 @@ async function seedUser(db: InMemoryFirestoreStore, uid: string, referralCode: s
   });
 }
 
-test('1. 1 correct quiz answer awards 0.05 points (5000 in points_x100000)', async () => {
+test('1. 1 correct quiz answer awards 0.25 points (25000 in points_x100000)', async () => {
   const db = new InMemoryFirestoreStore();
   await seedQuizQuestions(db, 1);
   await seedUser(db, 'u1', 'RWUSER1');
 
   const res = await processQuizSubmission(db, 'u1', 'q_1', 1, 2000);
   assert.equal(res.isCorrect, true);
-  assert.equal(res.pointsAwarded_x100000, 5000);
+  assert.equal(res.pointsAwarded_x100000, 25000);
 
   const wallet = await db.getDoc('wallets', 'u1');
-  assert.equal(wallet?.availablePoints_x100000, 5000);
+  assert.equal(wallet?.availablePoints_x100000, 25000);
 });
 
-test('2. 10 correct quiz answers award 0.50 points (50000 in points_x100000)', async () => {
+test('2. 10 correct quiz answers award 2.50 points (250000 in points_x100000)', async () => {
   const db = new InMemoryFirestoreStore();
   await seedQuizQuestions(db, 10);
   await seedUser(db, 'u2', 'RWUSER2');
 
   for (let i = 1; i <= 10; i++) {
     const res = await processQuizSubmission(db, 'u2', `q_${i}`, 1, 1500);
-    assert.equal(res.pointsAwarded_x100000, 5000);
+    assert.equal(res.pointsAwarded_x100000, 25000);
   }
 
   const wallet = await db.getDoc('wallets', 'u2');
-  assert.equal(wallet?.availablePoints_x100000, 50000);
-  assert.equal(wallet?.lifetimeEarnedPoints_x100000, 50000);
+  assert.equal(wallet?.availablePoints_x100000, 250000);
+  assert.equal(wallet?.lifetimeEarnedPoints_x100000, 250000);
 });
 
 test('3. Wrong quiz answer awards 0 points (no negative points)', async () => {
@@ -628,7 +628,7 @@ test('18. Every successful reward produces a wallet_transactions ledger entry re
   assert.equal(txns.length, 4);
 
   const ledgerSum = txns.reduce((sum, tx) => sum + Number(tx.points_x100000 ?? 0), 0);
-  assert.equal(ledgerSum, 3510000); // 0.05 + 0.05 + 5.00 + 30.00 = 35.10 pts
+  assert.equal(ledgerSum, 3550000); // 0.25 + 0.25 + 5.00 + 30.00 = 35.50 pts
   assert.equal(wallet?.availablePoints_x100000, ledgerSum);
   assert.equal(wallet?.lifetimeEarnedPoints_x100000, ledgerSum);
   assert.equal(wallet?.qualifyingEarnedPoints_x100000, ledgerSum);

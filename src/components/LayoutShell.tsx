@@ -3,7 +3,6 @@ import { NavLink, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
   CalendarCheck2,
-  Gamepad2,
   Gift,
   Globe,
   HelpCircle,
@@ -58,7 +57,6 @@ export const LayoutShell: React.FC<{ children: React.ReactNode }> = ({ children 
       requiresAuth: false,
     },
     { to: '/quiz', label: t.nav.quiz, icon: HelpCircle, requiresAuth: false },
-    { to: '/games', label: t.nav.games, icon: Gamepad2, requiresAuth: false },
     { to: '/live-tv', label: t.nav.liveTv, icon: Tv, requiresAuth: false },
     { to: '/videos', label: t.nav.videos, icon: PlaySquare, requiresAuth: false },
     { to: '/rewards', label: t.nav.rewards, icon: Gift, requiresAuth: false },
@@ -373,15 +371,15 @@ export const LayoutShell: React.FC<{ children: React.ReactNode }> = ({ children 
         </NavLink>
 
         <NavLink
-          to="/videos"
+          to="/live-tv"
           className={({ isActive }) =>
             `h-full flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold transition-colors ${
               isActive ? 'text-[#2878F0]' : 'text-[#0B1F45]/60'
             }`
           }
         >
-          <PlaySquare className="w-5 h-5" />
-          <span className="truncate max-w-[68px]">{t.nav.videos}</span>
+          <Tv className="w-5 h-5" />
+          <span className="truncate max-w-[68px]">{t.nav.liveTv}</span>
         </NavLink>
 
         <NavLink

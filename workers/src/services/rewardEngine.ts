@@ -11,6 +11,7 @@ export type WalletTransactionType =
   | 'REFERRAL_REWARD'
   | 'SOCIAL_VIDEO_REWARD'
   | 'DAILY_CHECKIN'
+  | 'LIVE_TV_REWARD'
   | 'GAME_REWARD'
   | 'REDEMPTION'
   | 'ADMIN_ADJUSTMENT';
@@ -20,6 +21,7 @@ export const QUALIFYING_REWARD_TYPES = new Set<WalletTransactionType>([
   'REWARD_VIDEO',
   'SOCIAL_VIDEO_REWARD',
   'DAILY_CHECKIN',
+  'LIVE_TV_REWARD',
   'GAME_REWARD',
 ]);
 
@@ -29,10 +31,46 @@ export interface CampaignToggles {
   checkin: boolean;
   referral: boolean;
   social: boolean;
-  games: boolean;
 }
 
+export interface WithdrawalMethodConfig {
+  id: 'bkash' | 'nagad';
+  label: string;
+  enabled: boolean;
+  feeBdt: number;
+  accountPlaceholder: string;
+  instructions?: string;
+}
+
+export const SUPPORTED_BD_OPERATORS = [
+  'Grameenphone',
+  'Robi',
+  'Banglalink',
+  'Airtel',
+  'Teletalk',
+] as const;
+
+export const DEFAULT_WITHDRAWAL_METHODS: WithdrawalMethodConfig[] = [
+  {
+    id: 'bkash',
+    label: 'bKash',
+    enabled: false,
+    feeBdt: 0,
+    accountPlaceholder: '01XXXXXXXXX',
+    instructions: 'Manual bKash disbursement verified by Admin.',
+  },
+  {
+    id: 'nagad',
+    label: 'Nagad',
+    enabled: false,
+    feeBdt: 0,
+    accountPlaceholder: '01XXXXXXXXX',
+    instructions: 'Manual Nagad disbursement verified by Admin.',
+  },
+];
+
 export interface GlobalRewardSettings {
+  economyVersion?: number;
   quizPointsPerCorrect_x100000: number;
   dailyQuizLimit: number;
   adPointsPerCompletion_x100000: number;
@@ -42,9 +80,21 @@ export interface GlobalRewardSettings {
   referralQualificationThreshold_x100000: number;
   socialPointsPer500Views_x100000: number;
   checkinDailyPoints_x100000: number;
-  checkinWeeklyBonus_x100000: number;
-  checkinMonthlyBonus_x100000: number;
   conversionRateBdtPer100Pts: number;
+  rechargeEnabled: boolean;
+  minRechargePoints_x100000: number;
+  enabledRechargeOperators: string[];
+  withdrawalEnabled: boolean;
+  minWithdrawalPoints_x100000: number;
+  withdrawalMethods: WithdrawalMethodConfig[];
+  quizAdEveryQuestions: number;
+  quizAdPlacement: {
+    provider: 'adsterra' | 'unconfigured';
+    key?: string;
+    scriptSrc?: string;
+    width?: number;
+    height?: number;
+  } | null;
   campaignToggles: CampaignToggles;
   socialPlatforms?: Array<{
     platform?: string;
@@ -55,9 +105,12 @@ export interface GlobalRewardSettings {
 
 export const BDT_PER_POINT = 0.005;
 export const BDT_PER_100_POINTS = 0.5;
+export const MIN_RECHARGE_POINTS_X100000 = 1_000_000_000; // 10,000 pts = 50.00 BDT
+export const MIN_WITHDRAWAL_POINTS_X100000 = 10_000_000_000; // 100,000 pts = 500.00 BDT
 
 export const CONFIRMED_DEFAULTS_X100000: GlobalRewardSettings = {
-  quizPointsPerCorrect_x100000: 5000, // 0.05 pts
+  economyVersion: 3,
+  quizPointsPerCorrect_x100000: 25000, // 0.25 pts
   dailyQuizLimit: 100,
   adPointsPerCompletion_x100000: 500000, // 5.00 pts
   dailyAdLimit: 5,
@@ -65,17 +118,22 @@ export const CONFIRMED_DEFAULTS_X100000: GlobalRewardSettings = {
   referralRewardPoints_x100000: 50000000, // 500.00 pts
   referralQualificationThreshold_x100000: 500000000, // 5,000.00 pts
   socialPointsPer500Views_x100000: 3000000, // 30.00 pts
-  checkinDailyPoints_x100000: 1500000, // 15.00 pts
-  checkinWeeklyBonus_x100000: 6000000, // 60.00 pts
-  checkinMonthlyBonus_x100000: 25000000, // 250.00 pts
+  checkinDailyPoints_x100000: 2000, // 0.02 pts
   conversionRateBdtPer100Pts: BDT_PER_100_POINTS, // 100 pts = 0.50 BDT (1 pt = 0.005 BDT)
+  rechargeEnabled: true,
+  minRechargePoints_x100000: MIN_RECHARGE_POINTS_X100000,
+  enabledRechargeOperators: [...SUPPORTED_BD_OPERATORS],
+  withdrawalEnabled: true,
+  minWithdrawalPoints_x100000: MIN_WITHDRAWAL_POINTS_X100000,
+  withdrawalMethods: DEFAULT_WITHDRAWAL_METHODS.map((m) => ({ ...m })),
+  quizAdEveryQuestions: 10,
+  quizAdPlacement: null,
   campaignToggles: {
     quiz: true,
     ads: true,
     checkin: true,
     referral: true,
     social: true,
-    games: true,
   },
 };
 
@@ -225,14 +283,73 @@ export function getDhakaDate(date = new Date()): string {
 
 export async function getGlobalSettings(db: FirestoreStore): Promise<GlobalRewardSettings> {
   const doc = (await db.getDoc('app_settings', 'global')) || {};
+  const economyVersion = Number(doc.economyVersion ?? 0);
   const rawToggles = (doc.campaignToggles as Partial<CampaignToggles> | undefined) || {};
+
+  let quizPointsPerCorrect_x100000 = readPointsUnits(
+    doc,
+    'quizPointsPerCorrect_x100000',
+    'quizPointsPerCorrect_x100',
+    CONFIRMED_DEFAULTS_X100000.quizPointsPerCorrect_x100000
+  );
+  if (economyVersion < 3 && doc.quizPointsPerCorrect_x100000 === 5000) {
+    quizPointsPerCorrect_x100000 = CONFIRMED_DEFAULTS_X100000.quizPointsPerCorrect_x100000;
+  }
+
+  let checkinDailyPoints_x100000 = readPointsUnits(
+    doc,
+    'checkinDailyPoints_x100000',
+    'checkinDailyPoints_x100',
+    CONFIRMED_DEFAULTS_X100000.checkinDailyPoints_x100000
+  );
+  if (economyVersion < 3 && (doc.checkinDailyPoints_x100000 === 1500000 || doc.checkinDailyPoints_x100000 === 5000)) {
+    checkinDailyPoints_x100000 = CONFIRMED_DEFAULTS_X100000.checkinDailyPoints_x100000;
+  }
+
+  const rawOperators = Array.isArray(doc.enabledRechargeOperators)
+    ? doc.enabledRechargeOperators
+        .map((op) => String(op).trim())
+        .filter((op) => (SUPPORTED_BD_OPERATORS as readonly string[]).includes(op))
+    : [...SUPPORTED_BD_OPERATORS];
+
+  const storedMethods = Array.isArray(doc.withdrawalMethods)
+    ? (doc.withdrawalMethods as Array<Record<string, unknown>>)
+    : [];
+  const withdrawalMethods: WithdrawalMethodConfig[] = DEFAULT_WITHDRAWAL_METHODS.map((def) => {
+    const match = storedMethods.find((m) => String(m.id || '').toLowerCase() === def.id);
+    if (!match) return { ...def };
+    const fee = Number(match.feeBdt ?? def.feeBdt);
+    return {
+      id: def.id,
+      label: String(match.label || def.label).slice(0, 32),
+      enabled: Boolean(match.enabled),
+      feeBdt: Number.isFinite(fee) && fee >= 0 && fee <= 100 ? Math.round(fee * 100) / 100 : def.feeBdt,
+      accountPlaceholder: String(match.accountPlaceholder || def.accountPlaceholder).slice(0, 32),
+      instructions: match.instructions ? String(match.instructions).slice(0, 200) : def.instructions,
+    };
+  });
+
+  const minRecharge = readPointsUnits(
+    doc,
+    'minRechargePoints_x100000',
+    'minRechargePoints_x100',
+    MIN_RECHARGE_POINTS_X100000
+  );
+  const minWithdrawal = readPointsUnits(
+    doc,
+    'minWithdrawalPoints_x100000',
+    'minWithdrawalPoints_x100',
+    MIN_WITHDRAWAL_POINTS_X100000
+  );
+
+  const rawQuizAd =
+    doc.quizAdPlacement && typeof doc.quizAdPlacement === 'object' && !Array.isArray(doc.quizAdPlacement)
+      ? (doc.quizAdPlacement as Record<string, unknown>)
+      : null;
+
   return {
-    quizPointsPerCorrect_x100000: readPointsUnits(
-      doc,
-      'quizPointsPerCorrect_x100000',
-      'quizPointsPerCorrect_x100',
-      CONFIRMED_DEFAULTS_X100000.quizPointsPerCorrect_x100000
-    ),
+    economyVersion: 3,
+    quizPointsPerCorrect_x100000,
     dailyQuizLimit: Number(doc.dailyQuizLimit ?? CONFIRMED_DEFAULTS_X100000.dailyQuizLimit),
     adPointsPerCompletion_x100000: readPointsUnits(
       doc,
@@ -265,35 +382,36 @@ export async function getGlobalSettings(db: FirestoreStore): Promise<GlobalRewar
       'socialPointsPer500Views_x100',
       CONFIRMED_DEFAULTS_X100000.socialPointsPer500Views_x100000
     ),
-    checkinDailyPoints_x100000: readPointsUnits(
-      doc,
-      'checkinDailyPoints_x100000',
-      'checkinDailyPoints_x100',
-      CONFIRMED_DEFAULTS_X100000.checkinDailyPoints_x100000
-    ),
-    checkinWeeklyBonus_x100000: readPointsUnits(
-      doc,
-      'checkinWeeklyBonus_x100000',
-      'checkinWeeklyBonus_x100',
-      CONFIRMED_DEFAULTS_X100000.checkinWeeklyBonus_x100000
-    ),
-    checkinMonthlyBonus_x100000: readPointsUnits(
-      doc,
-      'checkinMonthlyBonus_x100000',
-      'checkinMonthlyBonus_x100',
-      CONFIRMED_DEFAULTS_X100000.checkinMonthlyBonus_x100000
-    ),
+    checkinDailyPoints_x100000,
     conversionRateBdtPer100Pts: resolveEffectiveBdtPer100Pts(
       doc.conversionRateBdtPer100Pts,
       doc.conversionRateV2
     ),
+    rechargeEnabled: typeof doc.rechargeEnabled === 'boolean' ? doc.rechargeEnabled : true,
+    minRechargePoints_x100000: Math.max(MIN_RECHARGE_POINTS_X100000, minRecharge),
+    enabledRechargeOperators: rawOperators,
+    withdrawalEnabled: typeof doc.withdrawalEnabled === 'boolean' ? doc.withdrawalEnabled : true,
+    minWithdrawalPoints_x100000: Math.max(MIN_WITHDRAWAL_POINTS_X100000, minWithdrawal),
+    withdrawalMethods,
+    quizAdEveryQuestions: Number.isInteger(Number(doc.quizAdEveryQuestions))
+      ? Math.max(0, Math.min(50, Number(doc.quizAdEveryQuestions)))
+      : 10,
+    quizAdPlacement:
+      rawQuizAd && rawQuizAd.provider === 'adsterra' && typeof rawQuizAd.key === 'string' && typeof rawQuizAd.scriptSrc === 'string'
+        ? {
+            provider: 'adsterra',
+            key: String(rawQuizAd.key),
+            scriptSrc: String(rawQuizAd.scriptSrc),
+            width: Number(rawQuizAd.width || 320),
+            height: Number(rawQuizAd.height || 50),
+          }
+        : null,
     campaignToggles: {
       quiz: rawToggles.quiz ?? true,
       ads: rawToggles.ads ?? true,
       checkin: rawToggles.checkin ?? true,
       referral: rawToggles.referral ?? true,
       social: rawToggles.social ?? true,
-      games: rawToggles.games ?? true,
     },
     ...(Array.isArray(doc.socialPlatforms)
       ? {
@@ -507,18 +625,21 @@ export async function processQuizSubmission(
 
   const correctIndex = Number(secret.correctIndex);
   const isCorrect = correctIndex === selectedIndex;
-  const rewardPerCorrect_x100000 =
+  const hasCustomOverride = secret.customPointsOverride === true || challenge.customPointsOverride === true;
+  const rawQuestionPoints = readPointsUnits(
+    secret,
+    'points_x100000',
+    'points_x100',
     readPointsUnits(
-      secret,
+      challenge,
       'points_x100000',
       'points_x100',
-      readPointsUnits(
-        challenge,
-        'points_x100000',
-        'points_x100',
-        settings.quizPointsPerCorrect_x100000
-      )
-    );
+      settings.quizPointsPerCorrect_x100000
+    )
+  );
+  const rewardPerCorrect_x100000 = hasCustomOverride
+    ? rawQuestionPoints
+    : settings.quizPointsPerCorrect_x100000;
   const pointsAwarded_x100000 = isCorrect ? rewardPerCorrect_x100000 : 0;
   const nowIso = new Date().toISOString();
 
@@ -1033,24 +1154,11 @@ export async function processDailyCheckin(db: FirestoreStore, uid: string, dhaka
     throw new Error('ALREADY_CHECKED_IN');
   }
 
-  const dailyPts_x100000 = settings.checkinDailyPoints_x100000;
-  const weeklyBonus_x100000 = settings.checkinWeeklyBonus_x100000;
-  const monthlyBonus_x100000 = settings.checkinMonthlyBonus_x100000;
-
+  const rewardPoints_x100000 = settings.checkinDailyPoints_x100000;
   const baseDate = dhakaDateOverride ? new Date(`${dhakaDateOverride}T12:00:00Z`) : new Date();
   const yesterday = getDhakaDate(new Date(baseDate.getTime() - 86400 * 1000));
   const yDoc = await db.getDoc('daily_checkins', `chk_${uid}_${yesterday}`);
-  const streakCount = yDoc ? Number(yDoc.streakCount ?? 0) + 1 : 1;
-
-  let rewardPoints_x100000 = dailyPts_x100000;
-  let bonusType: 'daily' | 'weekly' | 'monthly' = 'daily';
-  if (streakCount % 30 === 0) {
-    bonusType = 'monthly';
-    rewardPoints_x100000 += monthlyBonus_x100000;
-  } else if (streakCount % 7 === 0) {
-    bonusType = 'weekly';
-    rewardPoints_x100000 += weeklyBonus_x100000;
-  }
+  const consecutiveDays = yDoc ? Number(yDoc.streakCount ?? 0) + 1 : 1;
 
   const nowIso = new Date().toISOString();
   const checkinWrite: AtomicWrite = {
@@ -1061,9 +1169,9 @@ export async function processDailyCheckin(db: FirestoreStore, uid: string, dhaka
       checkinId,
       userId: uid,
       dhakaDate,
-      streakCount,
+      streakCount: consecutiveDays,
       rewardPoints_x100000,
-      bonusType,
+      bonusType: 'daily',
       createdAt: nowIso,
     },
   };
@@ -1075,11 +1183,11 @@ export async function processDailyCheckin(db: FirestoreStore, uid: string, dhaka
     source: 'daily_checkin',
     referenceId: checkinId,
     idempotencyKey: `checkin_${uid}_${dhakaDate}`,
-    description: `Daily Check-in Day ${streakCount} (${dhakaDate} Asia/Dhaka)`,
+    description: `Daily Login Reward (${dhakaDate} Asia/Dhaka)`,
     metadata: {
       dhakaDate,
-      streakCount,
-      bonusType,
+      consecutiveDays,
+      bonusType: 'daily',
     },
     extraWrites: [checkinWrite],
     dhakaDateOverride: dhakaDate,
@@ -1087,9 +1195,9 @@ export async function processDailyCheckin(db: FirestoreStore, uid: string, dhaka
 
   return {
     dhakaDate,
-    streakCount,
+    streakCount: consecutiveDays,
     rewardPoints_x100000,
-    bonusType,
+    bonusType: 'daily' as const,
     transactionId: ledger.transactionId,
   };
 }
@@ -1328,12 +1436,8 @@ export async function processSocialSync(
   if (sub.userId !== requesterUid && !isAdmin) throw new Error('FORBIDDEN');
 
   const platformKey = String(sub.platform || '');
-  const platformPolicies = Array.isArray((settings as Record<string, unknown>).socialPlatforms)
-    ? ((settings as Record<string, unknown>).socialPlatforms as Array<{
-        platform?: string;
-        enabled?: boolean;
-        verificationSupported?: boolean;
-      }>)
+  const platformPolicies = Array.isArray(settings.socialPlatforms)
+    ? settings.socialPlatforms
     : null;
   const platformPolicy = platformPolicies?.find((p) => p.platform === platformKey);
   if (platformPolicy && (!platformPolicy.enabled || !platformPolicy.verificationSupported)) {
@@ -1524,4 +1628,502 @@ export async function processSocialSync(
     providerReference,
     message: `Synced ${verifiedViews} views (${remainderViews}/500 toward next 30-pt milestone).`,
   };
+}
+
+function normalizeBangladeshPhone(raw: string): string {
+  const cleaned = raw.trim().replace(/[\s-]/g, '');
+  if (!/^(\+?88)?01[3-9][0-9]{8}$/.test(cleaned)) {
+    throw new Error('INVALID_PHONE_NUMBER');
+  }
+  return cleaned.replace(/^\+?88/, '');
+}
+
+async function applyAtomicPendingRefund(
+  db: FirestoreStore,
+  params: {
+    userId: string;
+    refundPoints_x100000: number;
+    source: string;
+    referenceId: string;
+    idempotencyKey: string;
+    description: string;
+    extraWrites: AtomicWrite[];
+  }
+) {
+  const txnId = params.idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
+  const existingWallet = await db.getDoc('wallets', params.userId);
+  const current = normalizeWalletToV2(existingWallet, params.userId, getDhakaDate());
+  const nowIso = new Date().toISOString();
+
+  const writes: AtomicWrite[] = [
+    ...params.extraWrites,
+    {
+      collection: 'wallet_transactions',
+      docId: txnId,
+      mustNotExist: true,
+      data: {
+        transactionId: txnId,
+        userId: params.userId,
+        type: 'REDEMPTION',
+        points_x100000: params.refundPoints_x100000,
+        status: 'reversed',
+        source: params.source,
+        referenceId: params.referenceId,
+        idempotencyKey: params.idempotencyKey,
+        description: params.description,
+        descriptionBn: params.description,
+        metadata: { refundOf: params.referenceId },
+        createdAt: nowIso,
+      },
+    },
+    {
+      collection: 'wallets',
+      docId: params.userId,
+      data: {
+        ...current,
+        availablePoints_x100000:
+          Number(current.availablePoints_x100000 ?? 0) + params.refundPoints_x100000,
+        pendingPoints_x100000: Math.max(
+          0,
+          Number(current.pendingPoints_x100000 ?? 0) - params.refundPoints_x100000
+        ),
+        precisionVersion: 2,
+        updatedAt: nowIso,
+      },
+    },
+  ];
+
+  await db.commitAtomic(writes);
+  return txnId;
+}
+
+export async function requestMobileRecharge(
+  db: FirestoreStore,
+  uid: string,
+  params: {
+    operator: string;
+    phoneNumber: string;
+    amountBdt: number;
+    idempotencyKey?: string;
+  }
+) {
+  const settings = await getGlobalSettings(db);
+  if (!settings.rechargeEnabled) {
+    throw new Error('RECHARGE_DISABLED');
+  }
+
+  const userDoc = await db.getDoc('users', uid);
+  if (userDoc && userDoc.status === 'suspended') {
+    throw new Error('ACCOUNT_SUSPENDED');
+  }
+
+  const operator = String(params.operator || '').trim();
+  if (
+    !(SUPPORTED_BD_OPERATORS as readonly string[]).includes(operator) ||
+    !settings.enabledRechargeOperators.includes(operator)
+  ) {
+    throw new Error('UNSUPPORTED_OPERATOR');
+  }
+
+  const normalizedPhone = normalizeBangladeshPhone(String(params.phoneNumber || ''));
+  const amountBdt = Math.trunc(Number(params.amountBdt || 0));
+  if (!Number.isInteger(amountBdt) || amountBdt < 50 || amountBdt > 5000) {
+    throw new Error('INVALID_RECHARGE_AMOUNT');
+  }
+
+  const pointsRequired_x100000 = bdtToRequiredPointsX100000(
+    amountBdt,
+    settings.conversionRateBdtPer100Pts
+  );
+  const enforcedMin_x100000 = Math.max(
+    MIN_RECHARGE_POINTS_X100000,
+    settings.minRechargePoints_x100000
+  );
+  if (pointsRequired_x100000 < enforcedMin_x100000) {
+    throw new Error('MIN_RECHARGE_NOT_MET');
+  }
+
+  const clientKey = params.idempotencyKey
+    ? params.idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64)
+    : '';
+  const existingRecharges = await db.queryByUser('recharge_requests', 'userId', uid, 30);
+  const duplicateOpen = existingRecharges.find((r) => {
+    const isSameClientKey = clientKey && r.clientIdempotencyKey === clientKey;
+    const isOpen = r.status === 'pending' || r.status === 'processing';
+    const isSameTarget =
+      isOpen &&
+      String(r.operator || '') === operator &&
+      String(r.phoneNumber || '').replace(/^\+?88/, '') === normalizedPhone &&
+      Number(r.amountBdt ?? 0) === amountBdt;
+    return isSameClientKey || isSameTarget;
+  });
+  if (duplicateOpen) {
+    throw new Error('DUPLICATE_RECHARGE_REQUEST');
+  }
+
+  const requestId = `RCH_${uid.slice(0, 6)}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+  const nowIso = new Date().toISOString();
+  const requestDoc = {
+    requestId,
+    userId: uid,
+    operator,
+    phoneNumber: normalizedPhone,
+    amountBdt,
+    pointsRequired_x100000,
+    status: 'pending',
+    ...(clientKey ? { clientIdempotencyKey: clientKey } : {}),
+    createdAt: nowIso,
+  };
+
+  await applyAtomicWalletLedger(db, {
+    userId: uid,
+    type: 'REDEMPTION',
+    pointsDelta_x100000: -pointsRequired_x100000,
+    pendingDelta_x100000: pointsRequired_x100000,
+    source: 'mobile_recharge',
+    referenceId: requestId,
+    idempotencyKey: clientKey ? `rch_${uid}_${clientKey}` : `rch_${requestId}`,
+    description: `${operator} ${amountBdt} BDT recharge (${normalizedPhone})`,
+    status: 'pending',
+    metadata: {
+      kind: 'recharge',
+      operator,
+      phoneNumber: normalizedPhone,
+      amountBdt,
+    },
+    extraWrites: [
+      {
+        collection: 'recharge_requests',
+        docId: requestId,
+        mustNotExist: true,
+        data: requestDoc,
+      },
+    ],
+  });
+
+  return requestDoc;
+}
+
+export async function processAdminRechargeStatus(
+  db: FirestoreStore,
+  adminUid: string,
+  reqId: string,
+  params: {
+    status: 'processing' | 'completed' | 'rejected';
+    reference?: string;
+    note?: string;
+  }
+) {
+  if (!['processing', 'completed', 'rejected'].includes(params.status)) {
+    throw new Error('INVALID_REDEMPTION_STATUS');
+  }
+  const rDoc = await db.getDoc('recharge_requests', reqId);
+  if (!rDoc) {
+    throw new Error('RECHARGE_NOT_FOUND');
+  }
+  const currentStatus = String(rDoc.status || 'pending');
+  if (currentStatus === 'completed' || currentStatus === 'rejected') {
+    throw new Error('ALREADY_PROCESSED');
+  }
+  if (currentStatus === 'processing' && params.status === 'processing') {
+    throw new Error('ALREADY_PROCESSED');
+  }
+
+  const targetUid = String(rDoc.userId || '');
+  const pts_x100000 = readPointsUnits(rDoc, 'pointsRequired_x100000', 'pointsRequired_x100');
+  const nowIso = new Date().toISOString();
+  const providerReference = String(params.reference || rDoc.providerReference || `MAN-${Date.now().toString().slice(-5)}`).slice(0, 120);
+  const adminNote = String(params.note ?? rDoc.adminNote ?? '').slice(0, 240);
+
+  const updatedRequest = {
+    ...rDoc,
+    pointsRequired_x100000: pts_x100000,
+    status: params.status,
+    providerReference,
+    adminNote,
+    processedBy: adminUid,
+    processedAt: nowIso,
+    ...(params.status === 'completed' ? { completedAt: nowIso } : {}),
+    ...(params.status === 'rejected' ? { rejectedAt: nowIso } : {}),
+  };
+
+  if (params.status === 'processing') {
+    await db.setDoc('recharge_requests', reqId, updatedRequest);
+    return updatedRequest;
+  }
+
+  if (params.status === 'rejected') {
+    if (targetUid && pts_x100000 > 0) {
+      await applyAtomicPendingRefund(db, {
+        userId: targetUid,
+        refundPoints_x100000: pts_x100000,
+        source: 'mobile_recharge_refund',
+        referenceId: reqId,
+        idempotencyKey: `rch_refund_${reqId}`,
+        description: `Refunded rejected mobile recharge ${reqId}`,
+        extraWrites: [
+          {
+            collection: 'recharge_requests',
+            docId: reqId,
+            data: updatedRequest,
+          },
+        ],
+      });
+    } else {
+      await db.setDoc('recharge_requests', reqId, updatedRequest);
+    }
+    return updatedRequest;
+  }
+
+  // Completed: move from pendingPoints_x100000 -> redeemedPoints_x100000
+  const rawWallet = targetUid ? await db.getDoc('wallets', targetUid) : null;
+  const wallet = rawWallet ? normalizeWalletToV2(rawWallet, targetUid, getDhakaDate()) : null;
+  const writes: AtomicWrite[] = [
+    {
+      collection: 'recharge_requests',
+      docId: reqId,
+      data: updatedRequest,
+    },
+  ];
+  if (wallet && targetUid && pts_x100000 > 0) {
+    writes.push({
+      collection: 'wallets',
+      docId: targetUid,
+      data: {
+        ...wallet,
+        pendingPoints_x100000: Math.max(0, Number(wallet.pendingPoints_x100000 ?? 0) - pts_x100000),
+        redeemedPoints_x100000: Number(wallet.redeemedPoints_x100000 ?? 0) + pts_x100000,
+        precisionVersion: 2,
+        updatedAt: nowIso,
+      },
+    });
+  }
+  await db.commitAtomic(writes);
+  return updatedRequest;
+}
+
+export async function requestCashWithdrawal(
+  db: FirestoreStore,
+  uid: string,
+  params: {
+    methodId: string;
+    accountNumber: string;
+    pointsToRedeem?: number;
+    amountBdt?: number;
+    idempotencyKey?: string;
+  }
+) {
+  const settings = await getGlobalSettings(db);
+  if (!settings.withdrawalEnabled) {
+    throw new Error('WITHDRAWAL_DISABLED');
+  }
+
+  const userDoc = await db.getDoc('users', uid);
+  if (userDoc && userDoc.status === 'suspended') {
+    throw new Error('ACCOUNT_SUSPENDED');
+  }
+
+  const methodId = String(params.methodId || '').trim().toLowerCase();
+  const method = settings.withdrawalMethods.find((m) => m.id === methodId && m.enabled);
+  if (!method) {
+    throw new Error('WITHDRAWAL_METHOD_UNAVAILABLE');
+  }
+
+  let normalizedAccount: string;
+  try {
+    normalizedAccount = normalizeBangladeshPhone(String(params.accountNumber || ''));
+  } catch {
+    throw new Error('INVALID_ACCOUNT_NUMBER');
+  }
+
+  let pointsRequired_x100000 = 0;
+  if (typeof params.pointsToRedeem === 'number' && Number.isFinite(params.pointsToRedeem) && params.pointsToRedeem > 0) {
+    pointsRequired_x100000 = Math.round(params.pointsToRedeem * POINTS_SCALE);
+  } else if (typeof params.amountBdt === 'number' && Number.isFinite(params.amountBdt) && params.amountBdt > 0) {
+    pointsRequired_x100000 = bdtToRequiredPointsX100000(
+      params.amountBdt,
+      settings.conversionRateBdtPer100Pts
+    );
+  }
+
+  const enforcedMin_x100000 = Math.max(
+    MIN_WITHDRAWAL_POINTS_X100000,
+    settings.minWithdrawalPoints_x100000
+  );
+  if (!Number.isInteger(pointsRequired_x100000) || pointsRequired_x100000 <= 0) {
+    throw new Error('INVALID_WITHDRAWAL_AMOUNT');
+  }
+  if (pointsRequired_x100000 < enforcedMin_x100000) {
+    throw new Error('MIN_WITHDRAWAL_NOT_MET');
+  }
+
+  const grossBdt = pointsX100000ToBdt(pointsRequired_x100000, settings.conversionRateBdtPer100Pts);
+  const feeBdt = Math.max(0, Math.round(Number(method.feeBdt || 0) * 100) / 100);
+  const netBdt = Math.round(Math.max(0, grossBdt - feeBdt) * 100) / 100;
+  if (netBdt <= 0) {
+    throw new Error('INVALID_WITHDRAWAL_AMOUNT');
+  }
+
+  const clientKey = params.idempotencyKey
+    ? params.idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64)
+    : '';
+  const existingWithdrawals = await db.queryByUser('withdrawal_requests', 'userId', uid, 30);
+  const duplicateOpen = existingWithdrawals.find((w) => {
+    const isSameClientKey = clientKey && w.clientIdempotencyKey === clientKey;
+    const isOpen = w.status === 'pending' || w.status === 'processing';
+    const isSameTarget =
+      isOpen &&
+      String(w.methodId || '') === method.id &&
+      String(w.accountNumber || '').replace(/^\+?88/, '') === normalizedAccount &&
+      Number(w.pointsRequired_x100000 ?? 0) === pointsRequired_x100000;
+    return isSameClientKey || isSameTarget;
+  });
+  if (duplicateOpen) {
+    throw new Error('DUPLICATE_WITHDRAWAL_REQUEST');
+  }
+
+  const withdrawalId = `WDR_${uid.slice(0, 6)}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+  const nowIso = new Date().toISOString();
+  const withdrawalDoc = {
+    withdrawalId,
+    userId: uid,
+    methodId: method.id,
+    methodLabel: method.label,
+    accountNumber: normalizedAccount,
+    pointsRequired_x100000,
+    grossBdt,
+    feeBdt,
+    netBdt,
+    status: 'pending',
+    ...(clientKey ? { clientIdempotencyKey: clientKey } : {}),
+    createdAt: nowIso,
+  };
+
+  await applyAtomicWalletLedger(db, {
+    userId: uid,
+    type: 'REDEMPTION',
+    pointsDelta_x100000: -pointsRequired_x100000,
+    pendingDelta_x100000: pointsRequired_x100000,
+    source: `cash_withdrawal_${method.id}`,
+    referenceId: withdrawalId,
+    idempotencyKey: clientKey ? `wdr_${uid}_${clientKey}` : `wdr_${withdrawalId}`,
+    description: `${method.label} Cash Withdrawal ৳${netBdt.toFixed(2)} (${normalizedAccount})`,
+    status: 'pending',
+    metadata: {
+      kind: 'cash_withdrawal',
+      methodId: method.id,
+      accountNumber: normalizedAccount,
+      grossBdt,
+      feeBdt,
+      netBdt,
+    },
+    extraWrites: [
+      {
+        collection: 'withdrawal_requests',
+        docId: withdrawalId,
+        mustNotExist: true,
+        data: withdrawalDoc,
+      },
+    ],
+  });
+
+  return withdrawalDoc;
+}
+
+export async function processAdminWithdrawalStatus(
+  db: FirestoreStore,
+  adminUid: string,
+  withdrawalId: string,
+  params: {
+    status: 'processing' | 'completed' | 'rejected';
+    reference?: string;
+    note?: string;
+  }
+) {
+  if (!['processing', 'completed', 'rejected'].includes(params.status)) {
+    throw new Error('INVALID_WITHDRAWAL_STATUS');
+  }
+  const wDoc = await db.getDoc('withdrawal_requests', withdrawalId);
+  if (!wDoc) {
+    throw new Error('WITHDRAWAL_NOT_FOUND');
+  }
+
+  const currentStatus = String(wDoc.status || 'pending');
+  if (currentStatus === 'completed' || currentStatus === 'rejected') {
+    throw new Error('ALREADY_PROCESSED');
+  }
+  if (currentStatus === 'processing' && params.status === 'processing') {
+    throw new Error('ALREADY_PROCESSED');
+  }
+
+  const targetUid = String(wDoc.userId || '');
+  const pts_x100000 = readPointsUnits(wDoc, 'pointsRequired_x100000', 'pointsRequired_x100');
+  const nowIso = new Date().toISOString();
+  const providerReference = String(params.reference || wDoc.providerReference || `WDR-${Date.now().toString().slice(-5)}`).slice(0, 120);
+  const adminNote = String(params.note ?? wDoc.adminNote ?? '').slice(0, 240);
+
+  const updatedDoc = {
+    ...wDoc,
+    pointsRequired_x100000: pts_x100000,
+    status: params.status,
+    providerReference,
+    adminNote,
+    processedBy: adminUid,
+    processedAt: nowIso,
+    ...(params.status === 'completed' ? { completedAt: nowIso } : {}),
+    ...(params.status === 'rejected' ? { rejectedAt: nowIso } : {}),
+  };
+
+  if (params.status === 'processing') {
+    await db.setDoc('withdrawal_requests', withdrawalId, updatedDoc);
+    return updatedDoc;
+  }
+
+  if (params.status === 'rejected') {
+    if (targetUid && pts_x100000 > 0) {
+      await applyAtomicPendingRefund(db, {
+        userId: targetUid,
+        refundPoints_x100000: pts_x100000,
+        source: 'cash_withdrawal_refund',
+        referenceId: withdrawalId,
+        idempotencyKey: `wdr_refund_${withdrawalId}`,
+        description: `Refunded rejected cash withdrawal ${withdrawalId}`,
+        extraWrites: [
+          {
+            collection: 'withdrawal_requests',
+            docId: withdrawalId,
+            data: updatedDoc,
+          },
+        ],
+      });
+    } else {
+      await db.setDoc('withdrawal_requests', withdrawalId, updatedDoc);
+    }
+    return updatedDoc;
+  }
+
+  const rawWallet = targetUid ? await db.getDoc('wallets', targetUid) : null;
+  const wallet = rawWallet ? normalizeWalletToV2(rawWallet, targetUid, getDhakaDate()) : null;
+  const writes: AtomicWrite[] = [
+    {
+      collection: 'withdrawal_requests',
+      docId: withdrawalId,
+      data: updatedDoc,
+    },
+  ];
+  if (wallet && targetUid && pts_x100000 > 0) {
+    writes.push({
+      collection: 'wallets',
+      docId: targetUid,
+      data: {
+        ...wallet,
+        pendingPoints_x100000: Math.max(0, Number(wallet.pendingPoints_x100000 ?? 0) - pts_x100000),
+        redeemedPoints_x100000: Number(wallet.redeemedPoints_x100000 ?? 0) + pts_x100000,
+        precisionVersion: 2,
+        updatedAt: nowIso,
+      },
+    });
+  }
+  await db.commitAtomic(writes);
+  return updatedDoc;
 }

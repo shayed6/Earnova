@@ -8,7 +8,6 @@ import { LayoutShell } from './components/LayoutShell';
 import { GuestHomeView } from './components/GuestHomeView';
 import { DashboardView } from './components/DashboardView';
 import { QuizChallengeView } from './components/QuizChallengeView';
-import { GamesView } from './components/GamesView';
 import { LiveTvView } from './components/liveTv/LiveTvView';
 import { VideosHubView } from './components/VideosHubView';
 import { RewardedAdsView } from './components/RewardedAdsView';
@@ -70,7 +69,6 @@ const AppRouter: React.FC = () => {
                 }
               />
               <Route path="/quiz" element={<QuizChallengeView />} />
-              <Route path="/games" element={<GamesView />} />
               <Route path="/live-tv" element={<LiveTvView />} />
               <Route path="/videos" element={<VideosHubView />} />
               <Route

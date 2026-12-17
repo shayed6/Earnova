@@ -7,7 +7,11 @@ import { handleApiRequest } from '../src/router';
 import {
   LIVE_TV_CATEGORIES,
   DEFAULT_TV_AD_PLACEMENTS,
+  calculateLiveTvBlockRewards,
+  getTvRewardsSummary,
   normalizeAndValidateStreamSource,
+  processTvViewingSlice,
+  startTvViewingSession,
   validatePublicHttpsUrl,
   validateTvAdConfiguration,
 } from '../src/services/liveTvEngine';
@@ -269,7 +273,11 @@ test('5-12. Live TV API workflow, verification isolation, ad governance, analyti
     assert.equal(initialJson.channels.length, 0);
     assert.equal(initialJson.categories.length, LIVE_TV_CATEGORIES.length);
     assert.equal(initialJson.advertisements.length, 0);
-    assert.equal(DEFAULT_TV_AD_PLACEMENTS.length, 5);
+    assert.equal(DEFAULT_TV_AD_PLACEMENTS.length, 6);
+    assert.equal(
+      DEFAULT_TV_AD_PLACEMENTS.some((p) => p.placementId === 'LIVE_TV_CHANNEL_GRID'),
+      true
+    );
 
     // 2. Unauthorized / unauthenticated Admin access blocked (401 & 403)
     const guestAdminRes = await handleApiRequest(
@@ -568,6 +576,214 @@ test('5-12. Live TV API workflow, verification isolation, ad governance, analyti
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('10. Live TV Watch Rewards: 1 pt per 10 active min, carryover, pending Admin daily cap guard, anti-abuse, & guest 401', async () => {
+  const db = new InMemoryFirestoreStore();
+  await db.setDoc('users', 'usr_tv_rew', {
+    uid: 'usr_tv_rew',
+    displayName: 'TV Watcher',
+    email: 'tv@example.com',
+    status: 'active',
+    role: 'user',
+  });
+  await db.setDoc('tvChannels', 'ch_bd_live', {
+    id: 'ch_bd_live',
+    name: 'BD Public News',
+    category: 'Bangladesh TV',
+    streamType: 'youtube_live',
+    officialWebsite: 'https://news.example.com',
+    authorizedEmbedUrl: 'https://www.youtube.com/embed/dQw4w9WgXcQ',
+    permissionStatus: 'verified',
+    isActive: true,
+    sortOrder: 1,
+  });
+
+  // Guest HTTP endpoints return 401
+  for (const ep of [
+    { method: 'GET', path: '/api/tv/rewards/summary' },
+    { method: 'POST', path: '/api/tv/sessions/start' },
+    { method: 'POST', path: '/api/tv/sessions/heartbeat' },
+  ]) {
+    const res = await handleApiRequest(
+      new Request(`https://earnova.quizze.workers.dev${ep.path}`, {
+        method: ep.method,
+        headers: { 'Content-Type': 'application/json' },
+        body: ep.method === 'POST' ? JSON.stringify({}) : undefined,
+      }),
+      TEST_ENV,
+      db
+    );
+    assert.equal(res.status, 401);
+  }
+
+  // Unit math checks: 9m = 0 pts, 5m + 5m = 1 pt (100000), 30m cap stops further credits
+  const m9 = calculateLiveTvBlockRewards({
+    previousRemainderSeconds: 0,
+    deltaActiveSeconds: 540,
+    blocksAwardedToday: 0,
+    pointsAwardedToday_x100000: 0,
+    activeSecondsToday: 0,
+    dailyActiveLimitMinutes: 30,
+  });
+  assert.equal(m9.pointsAwarded_x100000, 0);
+  assert.equal(m9.newRemainderSeconds, 540);
+
+  const m5a = calculateLiveTvBlockRewards({
+    previousRemainderSeconds: 0,
+    deltaActiveSeconds: 300,
+    blocksAwardedToday: 0,
+    pointsAwardedToday_x100000: 0,
+    activeSecondsToday: 0,
+    dailyActiveLimitMinutes: 30,
+  });
+  const m5b = calculateLiveTvBlockRewards({
+    previousRemainderSeconds: m5a.newRemainderSeconds,
+    deltaActiveSeconds: 300,
+    blocksAwardedToday: m5a.newBlocksAwardedToday,
+    pointsAwardedToday_x100000: m5a.newPointsAwardedToday_x100000,
+    activeSecondsToday: m5a.newActiveSecondsToday,
+    dailyActiveLimitMinutes: 30,
+  });
+  assert.equal(m5b.blocksAwarded, 1);
+  assert.equal(m5b.pointsAwarded_x100000, 100000);
+  assert.equal(m5b.newRemainderSeconds, 0);
+
+  // Before Admin sets dailyActiveLimitMinutes > 0, TV plays freely with 0 pts and rewardConfigPending=true
+  const t0 = 1_765_100_000_000;
+  const sPending = await startTvViewingSession(db, 'usr_tv_rew', {
+    channelId: 'ch_bd_live',
+    deviceType: 'desktop',
+    nowMsOverride: t0,
+    dhakaDateOverride: '2026-12-09',
+  });
+  assert.equal(sPending.summary.rewardConfigPending, true);
+
+  const slicePending = await processTvViewingSlice(db, 'usr_tv_rew', {
+    sessionId: sPending.session.sessionId,
+    sequence: 1,
+    eventType: 'heartbeat',
+    isVisible: true,
+    isFocused: true,
+    isPlaying: true,
+    isPaused: false,
+    isShowingAd: false,
+    isBuffering: false,
+    hasError: false,
+    nowMsOverride: t0 + 20_000,
+    dhakaDateOverride: '2026-12-09',
+  });
+  assert.equal(slicePending.acceptedActiveSeconds, 0);
+  assert.equal(slicePending.pointsAwarded_x100000, 0);
+
+  // Admin configures dailyActiveLimitMinutes = 15 (allows 1 full 10-min block + 5m carryover)
+  await db.setDoc('tvSettings', 'global', {
+    enabled: true,
+    maintenanceMode: false,
+    rewardEnabled: true,
+    rewardPointsPerBlock_x100000: 100000,
+    eligibleSecondsPerBlock: 600,
+    dailyActiveLimitMinutes: 15,
+    updatedAt: new Date().toISOString(),
+  });
+
+  const sActive = await startTvViewingSession(db, 'usr_tv_rew', {
+    channelId: 'ch_bd_live',
+    deviceType: 'mobile',
+    nowMsOverride: t0 + 30_000,
+    dhakaDateOverride: '2026-12-09',
+  });
+  assert.equal(sActive.summary.rewardConfigPending, false);
+  assert.equal(sActive.summary.rewardsActive, true);
+
+  // Invalid slices (hidden / paused / buffering / ad / error) credit 0 seconds
+  let seq = 1;
+  let now = t0 + 50_000;
+  const hiddenRes = await processTvViewingSlice(db, 'usr_tv_rew', {
+    sessionId: sActive.session.sessionId,
+    sequence: seq++,
+    eventType: 'heartbeat',
+    isVisible: false,
+    isFocused: true,
+    isPlaying: true,
+    isPaused: false,
+    isShowingAd: false,
+    isBuffering: false,
+    hasError: false,
+    nowMsOverride: now,
+    dhakaDateOverride: '2026-12-09',
+  });
+  assert.equal(hiddenRes.acceptedActiveSeconds, 0);
+
+  // Send 20 x 30s active heartbeats = 600s -> awards exact 1.00 point (100,000 units)
+  let awardedTotal = 0;
+  for (let i = 0; i < 20; i++) {
+    now += 30_000;
+    const res = await processTvViewingSlice(db, 'usr_tv_rew', {
+      sessionId: sActive.session.sessionId,
+      sequence: seq++,
+      idempotencyKey: `tv_k_${i}`,
+      eventType: 'heartbeat',
+      isVisible: true,
+      isFocused: true,
+      isPlaying: true,
+      isPaused: false,
+      isShowingAd: false,
+      isBuffering: false,
+      hasError: false,
+      nowMsOverride: now,
+      dhakaDateOverride: '2026-12-09',
+    });
+    awardedTotal += res.pointsAwarded_x100000;
+  }
+  assert.equal(awardedTotal, 100000);
+
+  // Duplicate idempotencyKey returns deduplicated=true without double credit
+  const dupRes = await processTvViewingSlice(db, 'usr_tv_rew', {
+    sessionId: sActive.session.sessionId,
+    sequence: seq,
+    idempotencyKey: 'tv_k_19',
+    eventType: 'heartbeat',
+    isVisible: true,
+    isFocused: true,
+    isPlaying: true,
+    isPaused: false,
+    isShowingAd: false,
+    isBuffering: false,
+    hasError: false,
+    nowMsOverride: now + 10_000,
+    dhakaDateOverride: '2026-12-09',
+  });
+  assert.equal(dupRes.deduplicated, true);
+
+  // Stale sequence rejected
+  await assert.rejects(
+    () =>
+      processTvViewingSlice(db, 'usr_tv_rew', {
+        sessionId: sActive.session.sessionId,
+        sequence: 1,
+        eventType: 'heartbeat',
+        isVisible: true,
+        isFocused: true,
+        isPlaying: true,
+        isPaused: false,
+        isShowingAd: false,
+        isBuffering: false,
+        hasError: false,
+        nowMsOverride: now + 20_000,
+        dhakaDateOverride: '2026-12-09',
+      }),
+    /STALE_TV_SESSION_EVENT/
+  );
+
+  // Next Asia/Dhaka day resets activeSecondsToday & blocksAwardedToday while carrying remainder
+  const nextSummary = await getTvRewardsSummary(db, 'usr_tv_rew', '2026-12-10');
+  assert.equal(nextSummary.activeSecondsToday, 0);
+  assert.equal(nextSummary.blocksAwardedToday, 0);
+  assert.equal(nextSummary.dailyCapReached, false);
+
+  const wallet = await db.getDoc('wallets', 'usr_tv_rew');
+  assert.equal(wallet?.availablePoints_x100000, 100000);
 });
 
 test('Static Live TV policy audit: zero dangerouslySetInnerHTML & 9 categories present', () => {

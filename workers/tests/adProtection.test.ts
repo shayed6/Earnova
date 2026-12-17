@@ -392,14 +392,14 @@ test('7. Daily reward limit reached: 5/5 Dhaka day blocks 6th preflight & SSV ca
     categoryId: 'cat_bd',
     prompt: 'Sample?',
     options: ['A', 'B'],
-    points_x100000: 5000,
+    points_x100000: 25000,
     timeLimitSec: 30,
     active: true,
   });
   await db.setDoc('quiz_questions', 'q_cap', {
     questionId: 'q_cap',
     correctIndex: 0,
-    points_x100000: 5000,
+    points_x100000: 25000,
   });
 
   const dhakaDate = '2026-12-07';
@@ -465,10 +465,10 @@ test('7. Daily reward limit reached: 5/5 Dhaka day blocks 6th preflight & SSV ca
   // Access rule: user's other Rewardly features (e.g. Quiz Challenge) remain fully usable
   const quizRes = await processQuizSubmission(db, 'u_cap', 'q_cap', 0, 1000);
   assert.equal(quizRes.isCorrect, true);
-  assert.equal(quizRes.pointsAwarded_x100000, 5000);
+  assert.equal(quizRes.pointsAwarded_x100000, 25000);
 
   const wallet = await db.getDoc('wallets', 'u_cap');
-  assert.equal(wallet?.availablePoints_x100000, 2505000);
+  assert.equal(wallet?.availablePoints_x100000, 2525000);
 
   // Next Asia/Dhaka day resets quota cleanly
   const nextDayPreflight = await preflightRewardVideoSession(db, CONFIGURED_ENV, 'u_cap', '2026-12-08');

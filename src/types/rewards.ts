@@ -42,6 +42,7 @@ export type TransactionType =
   | 'REFERRAL_REWARD'
   | 'SOCIAL_VIDEO_REWARD'
   | 'DAILY_CHECKIN'
+  | 'LIVE_TV_REWARD'
   | 'GAME_REWARD'
   | 'REDEMPTION'
   | 'ADMIN_ADJUSTMENT';
@@ -84,6 +85,7 @@ export interface QuizChallenge {
   options: string[];
   optionsBn: string[];
   points_x100000: number;
+  customPointsOverride?: boolean;
   timeLimitSec: number;
   active: boolean;
   /** Only populated in local sandbox mode or admin editor; never exposed in production client reads */
@@ -109,7 +111,7 @@ export interface DailyCheckin {
   dhakaDate: string;
   streakCount: number;
   rewardPoints_x100000: number;
-  bonusType: 'daily' | 'weekly' | 'monthly';
+  bonusType: 'daily';
   createdAt: string;
 }
 
@@ -216,38 +218,36 @@ export interface RechargeRequest {
   processedAt?: string;
 }
 
-export type GiftCardCategory = 'Google Play' | 'Amazon' | 'Steam' | 'Other';
-
-export interface GiftCardProduct {
-  id: string;
-  category: GiftCardCategory;
-  title: string;
-  titleBn: string;
-  valueLabel: string;
-  pointsRequired_x100000: number;
-  stockCount: number;
-  imageKey: 'google_play' | 'amazon' | 'steam' | 'other';
-  active: boolean;
-  supplierMode: 'manual_supplier' | 'api_partner';
+export interface WithdrawalMethodConfig {
+  id: 'bkash' | 'nagad';
+  label: string;
+  enabled: boolean;
+  feeBdt: number;
+  accountPlaceholder: string;
+  instructions?: string;
 }
 
-export interface GiftCardRedemption {
-  redemptionId: string;
+export interface CashWithdrawalRequest {
+  withdrawalId: string;
   userId: string;
-  giftCardId: string;
-  title: string;
-  valueLabel: string;
+  methodId: 'bkash' | 'nagad';
+  methodLabel: string;
+  accountNumber: string;
+  amountBdt: number;
+  feeBdt: number;
+  netAmountBdt: number;
   pointsRequired_x100000: number;
-  status: 'pending' | 'fulfilled' | 'rejected';
-  deliveryReference?: string;
+  status: 'pending' | 'processing' | 'completed' | 'rejected';
+  providerReference?: string;
+  adminNote?: string;
   createdAt: string;
-  fulfilledAt?: string;
+  processedAt?: string;
 }
 
 export interface RewardCampaign {
   id: string;
   title: string;
-  type: 'quiz' | 'ads' | 'checkin' | 'referral' | 'social' | 'games';
+  type: 'quiz' | 'ads' | 'checkin' | 'referral' | 'social' | 'live_tv';
   totalBudgetPoints_x100000: number;
   issuedPoints_x100000: number;
   active: boolean;
@@ -268,10 +268,18 @@ export interface CampaignToggles {
   checkin: boolean;
   referral: boolean;
   social: boolean;
-  games: boolean;
+}
+
+export interface QuizAdPlacementConfig {
+  provider: 'adsterra' | 'unconfigured';
+  key?: string;
+  scriptSrc?: string;
+  width?: number;
+  height?: number;
 }
 
 export interface AppSettings {
+  economyVersion?: number;
   conversionRateBdtPer100Pts: number;
   minRedemptionPoints_x100000: number;
   maxDailyRedemptionPoints_x100000: number;
@@ -283,11 +291,17 @@ export interface AppSettings {
   adDailyMaxPoints_x100000: number;
   adProviderConfigured: boolean;
   adProviderName: string;
+  rechargeEnabled: boolean;
+  minRechargePoints_x100000: number;
+  enabledRechargeOperators: TelecomOperator[];
   rechargeProviderConfigured: boolean;
   rechargeProviderName: string;
+  withdrawalEnabled: boolean;
+  minWithdrawalPoints_x100000: number;
+  withdrawalMethods: WithdrawalMethodConfig[];
+  quizAdEveryQuestions: number;
+  quizAdPlacement: QuizAdPlacementConfig | null;
   checkinDailyPoints_x100000: number;
-  checkinWeeklyBonus_x100000: number;
-  checkinMonthlyBonus_x100000: number;
   referralRewardPoints_x100000: number;
   referralQualificationThreshold_x100000: number;
   referralQualificationRule: string;
@@ -387,87 +401,6 @@ export interface AdStatusSummary {
   campaignEnabled?: boolean;
 }
 
-export interface GameCatalogItem {
-  id: string;
-  slug: string;
-  title: string;
-  titleBn: string;
-  category: string;
-  categoryBn: string;
-  description: string;
-  descriptionBn: string;
-  thumbnailUrl: string;
-  status: 'playable' | 'coming_soon';
-  active: boolean;
-  sortOrder: number;
-  featured?: boolean;
-}
-
-export interface GameSettings {
-  rewardEnabled: boolean;
-  rewardPerActiveMinute_x100000: number;
-  dailyActiveLimitMinutes: number;
-  dailyActiveLimitSeconds: number;
-  dailyMaxPoints_x100000: number;
-  advertisementEnabled: boolean;
-  adProviderLabel?: string;
-  updatedAt: string;
-}
-
-export interface GameSessionRecord {
-  sessionId: string;
-  userId: string;
-  gameId: string;
-  status: 'active' | 'paused' | 'ended';
-  dhakaDate: string;
-  startedAt: string;
-  lastInteractionAt: string;
-  lastHeartbeatAt: string;
-  endedAt?: string;
-  lastSequence: number;
-  verifiedActiveSeconds: number;
-  awardedMinutes: number;
-  awardedPoints_x100000: number;
-  bestScore: number;
-  moveCount: number;
-}
-
-export interface GameRewardLedgerEntry {
-  ledgerId: string;
-  userId: string;
-  gameId: string;
-  sessionId: string;
-  dhakaDate: string;
-  minutesAwarded: number;
-  pointsAwarded_x100000: number;
-  transactionId: string;
-  createdAt: string;
-}
-
-export interface GameUserProgress {
-  uid: string;
-  dhakaDate: string;
-  activeSecondsToday: number;
-  minutesAwardedToday: number;
-  pointsAwardedToday_x100000: number;
-  remainderSeconds: number;
-  dailyLimitMinutes: number;
-  dailyMaxPoints_x100000: number;
-  rewardPerActiveMinute_x100000: number;
-  dailyCapReached: boolean;
-  activeSessionId?: string | null;
-  updatedAt: string;
-}
-
-export interface GamesDashboardSummary {
-  settings: GameSettings;
-  progress: GameUserProgress;
-  games: GameCatalogItem[];
-  recentLedger: GameRewardLedgerEntry[];
-}
-
-export type { BusLevelCompletion, BusStandProgress } from '../games/busStand/busStandEngine';
-
 export type LiveTvCategoryName =
   | 'Bangladesh TV'
   | 'International TV'
@@ -533,7 +466,8 @@ export type LiveTvAdPlacementId =
   | 'LIVE_TV_BELOW_PLAYER'
   | 'LIVE_TV_BELOW_CHANNEL_LIST'
   | 'LIVE_TV_MOBILE_BELOW_PLAYER'
-  | 'LIVE_TV_CATEGORY_PAGE';
+  | 'LIVE_TV_CATEGORY_PAGE'
+  | 'LIVE_TV_CHANNEL_GRID';
 
 export interface LiveTvAdConfiguration {
   mode: 'iframe' | 'native';
@@ -583,7 +517,60 @@ export interface LiveTvGlobalSettings {
   defaultCategory: string;
   enabledCategories: string[];
   featuredChannelIds: string[];
+  rewardEnabled: boolean;
+  rewardPointsPerBlock_x100000: number;
+  eligibleSecondsPerBlock: number;
+  dailyActiveLimitMinutes: number;
   updatedAt: string;
+}
+
+export interface TvRewardSummary {
+  dhakaDate: string;
+  rewardEnabled: boolean;
+  rewardConfigPending: boolean;
+  rewardsActive: boolean;
+  dailyCapReached: boolean;
+  rewardPointsPerBlock_x100000: number;
+  eligibleSecondsPerBlock: number;
+  dailyActiveLimitMinutes: number;
+  dailyActiveLimitSeconds: number;
+  dailyMaxPoints_x100000: number;
+  activeSecondsToday: number;
+  blocksAwardedToday: number;
+  pointsAwardedToday_x100000: number;
+  remainderSeconds: number;
+  secondsUntilNextPoint: number;
+  totalEligibleSeconds: number;
+  totalPointsEarned_x100000: number;
+}
+
+export interface TvViewingSession {
+  sessionId: string;
+  userId: string;
+  channelId: string;
+  channelName: string;
+  deviceType: LiveTvDeviceType;
+  status: 'active' | 'ended';
+  dhakaDate: string;
+  startedAt: string;
+  lastSequence: number;
+  eligibleSeconds: number;
+  pointsEarned_x100000: number;
+  endedAt?: string;
+  updatedAt: string;
+}
+
+export interface TvRewardLedgerEntry {
+  ledgerId: string;
+  userId: string;
+  sessionId: string;
+  channelId: string;
+  channelName: string;
+  blocksAwarded: number;
+  eligibleSecondsAdded: number;
+  pointsAwarded_x100000: number;
+  dhakaDate: string;
+  createdAt: string;
 }
 
 export interface LiveTvAnalyticsSummary {
@@ -594,4 +581,3 @@ export interface LiveTvAnalyticsSummary {
   deviceBreakdown: Record<LiveTvDeviceType, number>;
   adPlacementViews: Record<string, number>;
 }
-

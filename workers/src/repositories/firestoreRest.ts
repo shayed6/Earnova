@@ -53,7 +53,38 @@ export interface FirestoreStore {
   commitAtomic(writes: AtomicWrite[]): Promise<void>;
 }
 
-let cachedAccessToken: { token: string; expiresAt: number } | null = null;
+export class FirebaseServiceAccountError extends Error {
+  constructor(
+    public readonly code:
+      | 'FIREBASE_SA_NOT_CONFIGURED'
+      | 'FIREBASE_SA_INVALID_EMAIL'
+      | 'FIREBASE_SA_INVALID_KEY'
+      | 'FIREBASE_SA_AUTH_FAILED'
+      | 'FIRESTORE_PERMISSION_DENIED',
+    message: string,
+    public readonly httpStatus = 503
+  ) {
+    super(message);
+    this.name = 'FirebaseServiceAccountError';
+  }
+}
+
+let cachedAccessToken: { cacheKey: string; token: string; expiresAt: number } | null = null;
+
+export function clearGoogleAccessTokenCache(): void {
+  cachedAccessToken = null;
+}
+
+function normalizeSecretValue(raw?: string): string {
+  const trimmed = (raw || '').trim();
+  if (
+    (trimmed.startsWith('"') && trimmed.endsWith('"')) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1).trim();
+  }
+  return trimmed;
+}
 
 function base64UrlEncode(input: string | Uint8Array): string {
   const bytes = typeof input === 'string' ? new TextEncoder().encode(input) : input;
@@ -64,30 +95,125 @@ function base64UrlEncode(input: string | Uint8Array): string {
   return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-function pemToArrayBuffer(pem: string): ArrayBuffer {
-  const cleaned = pem
+export function normalizePrivateKeyPem(rawPem: string): string {
+  const unquoted = normalizeSecretValue(rawPem);
+  return unquoted
+    .replace(/\\\\n/g, '\n')
     .replace(/\\n/g, '\n')
-    .replace(/-----BEGIN PRIVATE KEY-----/, '')
-    .replace(/-----END PRIVATE KEY-----/, '')
-    .replace(/\s+/g, '');
-  const binary = atob(cleaned);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return bytes.buffer;
+    .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
+    .trim();
 }
 
-export async function getGoogleAccessToken(env: WorkersEnv): Promise<string> {
-  if (!env.FIREBASE_SA_CLIENT_EMAIL || !env.FIREBASE_SA_PRIVATE_KEY) {
-    throw new Error(
-      'Service account secrets (FIREBASE_SA_CLIENT_EMAIL, FIREBASE_SA_PRIVATE_KEY) are not configured in Cloudflare Workers.'
+export function pemToArrayBuffer(pem: string): ArrayBuffer {
+  const normalized = normalizePrivateKeyPem(pem);
+  if (!normalized) {
+    throw new FirebaseServiceAccountError(
+      'FIREBASE_SA_NOT_CONFIGURED',
+      'Service account secrets (FIREBASE_SA_CLIENT_EMAIL, FIREBASE_SA_PRIVATE_KEY) are not configured in Cloudflare Workers.',
+      503
+    );
+  }
+  if (normalized.includes('BEGIN RSA PRIVATE KEY')) {
+    throw new FirebaseServiceAccountError(
+      'FIREBASE_SA_INVALID_KEY',
+      'FIREBASE_SA_PRIVATE_KEY must be in PKCS#8 PEM format (-----BEGIN PRIVATE KEY-----) from your Firebase Service Account JSON.',
+      500
+    );
+  }
+  if (
+    !normalized.includes('-----BEGIN PRIVATE KEY-----') ||
+    !normalized.includes('-----END PRIVATE KEY-----')
+  ) {
+    throw new FirebaseServiceAccountError(
+      'FIREBASE_SA_INVALID_KEY',
+      'FIREBASE_SA_PRIVATE_KEY is missing valid PEM headers (-----BEGIN PRIVATE KEY----- / -----END PRIVATE KEY-----).',
+      500
     );
   }
 
+  const body = normalized
+    .replace('-----BEGIN PRIVATE KEY-----', '')
+    .replace('-----END PRIVATE KEY-----', '')
+    .replace(/\s+/g, '');
+
+  if (!body || !/^[A-Za-z0-9+/=]+$/.test(body)) {
+    throw new FirebaseServiceAccountError(
+      'FIREBASE_SA_INVALID_KEY',
+      'FIREBASE_SA_PRIVATE_KEY contains invalid base64 content. Paste the full private_key value from your Firebase Service Account JSON.',
+      500
+    );
+  }
+
+  try {
+    const binary = atob(body);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return bytes.buffer;
+  } catch {
+    throw new FirebaseServiceAccountError(
+      'FIREBASE_SA_INVALID_KEY',
+      'FIREBASE_SA_PRIVATE_KEY could not be base64-decoded. Check newline formatting and ensure the full key is configured.',
+      500
+    );
+  }
+}
+
+export async function getGoogleAccessToken(env: WorkersEnv): Promise<string> {
+  const projectId = normalizeSecretValue(env.FIREBASE_PROJECT_ID);
+  const clientEmail = normalizeSecretValue(env.FIREBASE_SA_CLIENT_EMAIL);
+  const privateKey = normalizePrivateKeyPem(env.FIREBASE_SA_PRIVATE_KEY || '');
+
+  if (!projectId) {
+    throw new FirebaseServiceAccountError(
+      'FIREBASE_SA_NOT_CONFIGURED',
+      'FIREBASE_PROJECT_ID is not configured in Cloudflare Workers.',
+      503
+    );
+  }
+
+  if (!clientEmail || !privateKey) {
+    throw new FirebaseServiceAccountError(
+      'FIREBASE_SA_NOT_CONFIGURED',
+      'FIREBASE_SA_CLIENT_EMAIL and FIREBASE_SA_PRIVATE_KEY are not configured in Cloudflare Workers.',
+      503
+    );
+  }
+
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clientEmail)) {
+    throw new FirebaseServiceAccountError(
+      'FIREBASE_SA_INVALID_EMAIL',
+      'FIREBASE_SA_CLIENT_EMAIL is not a valid service account email address.',
+      500
+    );
+  }
+
+  const cacheKey = `${clientEmail}::${projectId}`;
   const now = Date.now();
-  if (cachedAccessToken && cachedAccessToken.expiresAt > now + 60_000) {
+  if (cachedAccessToken && cachedAccessToken.cacheKey === cacheKey && cachedAccessToken.expiresAt > now + 60_000) {
     return cachedAccessToken.token;
+  }
+
+  let signingKey: CryptoKey;
+  try {
+    signingKey = await crypto.subtle.importKey(
+      'pkcs8',
+      pemToArrayBuffer(privateKey),
+      { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
+      false,
+      ['sign']
+    );
+  } catch (err) {
+    if (err instanceof FirebaseServiceAccountError) {
+      throw err;
+    }
+    throw new FirebaseServiceAccountError(
+      'FIREBASE_SA_INVALID_KEY',
+      'FIREBASE_SA_PRIVATE_KEY failed PKCS#8 key import. Ensure the complete private_key value (with \\n newlines) is stored in Cloudflare Secrets.',
+      500
+    );
   }
 
   const iat = Math.floor(now / 1000);
@@ -95,20 +221,13 @@ export async function getGoogleAccessToken(env: WorkersEnv): Promise<string> {
   const header = base64UrlEncode(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
   const claim = base64UrlEncode(
     JSON.stringify({
-      iss: env.FIREBASE_SA_CLIENT_EMAIL,
+      iss: clientEmail,
+      sub: clientEmail,
       scope: 'https://www.googleapis.com/auth/datastore',
       aud: 'https://oauth2.googleapis.com/token',
       iat,
       exp,
     })
-  );
-
-  const signingKey = await crypto.subtle.importKey(
-    'pkcs8',
-    pemToArrayBuffer(env.FIREBASE_SA_PRIVATE_KEY),
-    { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' },
-    false,
-    ['sign']
   );
 
   const signature = await crypto.subtle.sign(
@@ -128,12 +247,26 @@ export async function getGoogleAccessToken(env: WorkersEnv): Promise<string> {
   });
 
   if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`OAuth token exchange failed: ${errText}`);
+    cachedAccessToken = null;
+    const errText = await res.text().catch(() => '');
+    throw new FirebaseServiceAccountError(
+      'FIREBASE_SA_AUTH_FAILED',
+      `Firebase Service Account OAuth exchange failed (HTTP ${res.status}). Verify FIREBASE_SA_CLIENT_EMAIL and FIREBASE_SA_PRIVATE_KEY belong to an active service account in project ${projectId}. ${errText.slice(0, 180)}`.trim(),
+      502
+    );
   }
 
-  const data = (await res.json()) as { access_token: string; expires_in: number };
+  const data = (await res.json()) as { access_token?: string; expires_in?: number };
+  if (!data.access_token) {
+    cachedAccessToken = null;
+    throw new FirebaseServiceAccountError(
+      'FIREBASE_SA_AUTH_FAILED',
+      'Google OAuth2 response did not include an access_token.',
+      502
+    );
+  }
   cachedAccessToken = {
+    cacheKey,
     token: data.access_token,
     expiresAt: now + (data.expires_in || 3600) * 1000,
   };
@@ -192,11 +325,28 @@ function fromFirestoreValue(val: FirestoreValue): unknown {
 export class FirestoreRestClient implements FirestoreStore {
   private baseUrl: string;
   private docPrefix: string;
+  private projectId: string;
 
   constructor(private env: WorkersEnv) {
-    const dbId = env.FIRESTORE_DATABASE_ID || '(default)';
-    this.docPrefix = `projects/${env.FIREBASE_PROJECT_ID}/databases/${dbId}/documents`;
+    this.projectId = normalizeSecretValue(env.FIREBASE_PROJECT_ID);
+    const dbId = normalizeSecretValue(env.FIRESTORE_DATABASE_ID) || '(default)';
+    this.docPrefix = `projects/${this.projectId}/databases/${dbId}/documents`;
     this.baseUrl = `https://firestore.googleapis.com/v1/${this.docPrefix}`;
+  }
+
+  private async handleFirestoreErrorResponse(res: Response, operation: string): Promise<never> {
+    if (res.status === 401) {
+      cachedAccessToken = null;
+    }
+    const errText = await res.text().catch(() => '');
+    if (res.status === 403 || errText.includes('PERMISSION_DENIED')) {
+      throw new FirebaseServiceAccountError(
+        'FIRESTORE_PERMISSION_DENIED',
+        `Firestore access denied (403) during ${operation}. Grant Cloud Datastore User (roles/datastore.user) to your service account on project ${this.projectId}.`,
+        503
+      );
+    }
+    throw new Error(`Firestore ${operation} failed (${res.status}): ${errText}`);
   }
 
   async getDoc(collection: string, docId: string): Promise<Record<string, unknown> | null> {
@@ -205,7 +355,7 @@ export class FirestoreRestClient implements FirestoreStore {
       headers: { Authorization: `Bearer ${token}` },
     });
     if (res.status === 404) return null;
-    if (!res.ok) throw new Error(`Firestore GET failed (${res.status})`);
+    if (!res.ok) await this.handleFirestoreErrorResponse(res, 'GET');
     const json = (await res.json()) as { fields?: Record<string, FirestoreValue> };
     return fromFirestoreFields(json.fields);
   }
@@ -225,8 +375,7 @@ export class FirestoreRestClient implements FirestoreStore {
       body: JSON.stringify({ fields }),
     });
     if (!res.ok) {
-      const txt = await res.text();
-      throw new Error(`Firestore SET failed (${res.status}): ${txt}`);
+      await this.handleFirestoreErrorResponse(res, 'SET');
     }
   }
 
@@ -238,8 +387,7 @@ export class FirestoreRestClient implements FirestoreStore {
     });
     if (res.status === 404) return;
     if (!res.ok) {
-      const txt = await res.text();
-      throw new Error(`Firestore DELETE failed (${res.status}): ${txt}`);
+      await this.handleFirestoreErrorResponse(res, 'DELETE');
     }
   }
 
@@ -394,11 +542,15 @@ export class FirestoreRestClient implements FirestoreStore {
     });
 
     if (!res.ok) {
-      const errText = await res.text();
-      if (res.status === 409 || errText.includes('ALREADY_EXISTS')) {
+      if (res.status === 409) {
         throw new Error('ALREADY_EXISTS');
       }
-      throw new Error(`Firestore atomic commit failed (${res.status}): ${errText}`);
+      const resClone = res.clone();
+      const errText = await resClone.text().catch(() => '');
+      if (errText.includes('ALREADY_EXISTS')) {
+        throw new Error('ALREADY_EXISTS');
+      }
+      await this.handleFirestoreErrorResponse(res, 'COMMIT');
     }
   }
 }

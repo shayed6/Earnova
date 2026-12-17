@@ -12,20 +12,18 @@ export const BDT_PER_POINT = 0.005;
 export const BDT_PER_100_POINTS = 0.5;
 
 export const CONFIRMED_REWARDS_X100000 = {
-  QUIZ_CORRECT: 5000, // 0.05 points
+  QUIZ_CORRECT: 25000, // 0.25 points
   REWARD_VIDEO: 500000, // 5.00 points
   REWARD_VIDEO_DAILY_LIMIT: 5,
   REWARD_VIDEO_DAILY_MAX: 2500000, // 25.00 points
   REFERRAL_BONUS: 50000000, // 500.00 points
   REFERRAL_THRESHOLD: 500000000, // 5,000.00 qualifying points
   SOCIAL_PER_500_VIEWS: 3000000, // 30.00 points per 500 verified views
-  DAILY_CHECKIN_BASE: 1500000, // 15.00 points (configurable)
-  DAILY_CHECKIN_WEEKLY: 6000000, // 60.00 points (configurable)
-  DAILY_CHECKIN_MONTHLY: 25000000, // 250.00 points (configurable)
-  GAME_PER_ACTIVE_MINUTE: 2500, // 0.025 points per complete active minute
-  GAME_DAILY_ACTIVE_MINUTES_LIMIT: 500, // 500 minutes/day
-  GAME_DAILY_ACTIVE_SECONDS_LIMIT: 30000, // 500 * 60 seconds/day
-  GAME_DAILY_MAX: 1250000, // 12.50 points/day (500 * 0.025)
+  DAILY_LOGIN: 2000, // 0.02 points per Asia/Dhaka day
+  LIVE_TV_PER_10_MIN: 100000, // 1.00 point per 10 eligible active minutes (600s)
+  LIVE_TV_SECONDS_PER_BLOCK: 600,
+  RECHARGE_MIN_POINTS: 1000000000, // 10,000 points (= BDT 50.00)
+  WITHDRAWAL_MIN_POINTS: 10000000000, // 100,000 points (= BDT 500.00)
 } as const;
 
 export function toPointsX100000(points: number): number {
@@ -84,7 +82,6 @@ export function resolveEffectiveBdtPer100Pts(
 
 /**
  * Exact BDT value from points_x100000 without premature 2-decimal rounding.
- * Useful for micro-payouts like 0.025 pts = 0.000125 BDT or 12.50 pts = 0.0625 BDT.
  */
 export function pointsX100000ToBdtExact(
   pointsX100000: number,
@@ -166,9 +163,8 @@ export function bdtToRequiredPointsX100000(
 
 /**
  * Formats integer points_x100000 cleanly for display:
- * - Whole numbers: "5", "500" (unless minDecimals >= 2 / alwaysDecimals)
- * - 2 decimals (e.g., 0.05, 12.50): "0.05", "12.50"
- * - 3 decimals (e.g., 0.025, 0.075): "0.025", "0.075"
+ * - Whole numbers: "5", "500"
+ * - 2 decimals (e.g., 0.02, 0.25, 12.50): "0.02", "0.25", "12.50"
  * - Higher fractional values trim unnecessary trailing zeros up to 5 decimals.
  */
 export function formatPointsX100000(
@@ -190,7 +186,6 @@ export function formatPointsX100000(
   const trimmed = rawFrac.replace(/0+$/, '');
   let frac = trimmed;
 
-  // Keep clean 2 decimal places when fractional part is in hundredths (e.g. .05, .50)
   if (rem % 1000 === 0 && frac.length < 2) {
     frac = rawFrac.slice(0, 2);
   } else if (frac.length < minDec) {
@@ -204,93 +199,75 @@ export function formatPointsX100000(
   return `${sign}${whole.toLocaleString('en-US')}.${frac}`;
 }
 
-export interface GameMinuteCalculationResult {
-  addedEligibleSeconds: number;
-  completedMinutesAwarded: number;
-  newRemainderSeconds: number;
-  pointsAwarded_x100000: number;
-  newMinutesAwardedToday: number;
-  newPointsAwardedToday_x100000: number;
+export interface LiveTvBlockCalculationResult {
+  acceptedActiveSeconds: number;
   newActiveSecondsToday: number;
+  newRemainderSeconds: number;
+  blocksAwarded: number;
+  newBlocksAwardedToday: number;
+  pointsAwarded_x100000: number;
+  newPointsAwardedToday_x100000: number;
   dailyCapReached: boolean;
+  rewardConfigPending: boolean;
 }
 
 /**
- * Pure active-minute game reward calculation (0.025 pts = 2,500 units per complete 60s block).
- * - Only complete 60-second intervals earn points.
- * - Incomplete remainder seconds carry over seamlessly across plays until a full minute completes.
- * - Strictly capped at dailyMinutesLimit (500 minutes / 30,000s / 12.50 points) per Asia/Dhaka day.
+ * Live TV Watch Reward calculation (default: 1 point = 100,000 units per 10 active minutes = 600s).
+ * Requires explicit Admin dailyActiveLimitMinutes > 0 before points begin accruing.
  */
-export function calculateGameMinuteRewards(params: {
+export function calculateLiveTvBlockRewards(params: {
   previousRemainderSeconds: number;
   deltaActiveSeconds: number;
-  minutesAwardedToday: number;
+  blocksAwardedToday: number;
   pointsAwardedToday_x100000: number;
   activeSecondsToday: number;
-  dailyMinutesLimit?: number;
-  rewardPerMinute_x100000?: number;
-}): GameMinuteCalculationResult {
-  const dailyMinutesLimit = Math.max(
-    1,
-    Math.trunc(params.dailyMinutesLimit ?? CONFIRMED_REWARDS_X100000.GAME_DAILY_ACTIVE_MINUTES_LIMIT)
-  );
-  const rewardPerMinute = Math.max(
+  dailyActiveLimitMinutes: number;
+  rewardPointsPerBlock_x100000?: number;
+  eligibleSecondsPerBlock?: number;
+  rewardEnabled?: boolean;
+}): LiveTvBlockCalculationResult {
+  const rewardPerBlock = Math.max(
     0,
-    Math.trunc(params.rewardPerMinute_x100000 ?? CONFIRMED_REWARDS_X100000.GAME_PER_ACTIVE_MINUTE)
+    Math.trunc(params.rewardPointsPerBlock_x100000 ?? CONFIRMED_REWARDS_X100000.LIVE_TV_PER_10_MIN)
   );
-  const prevRem = Math.max(0, Math.min(59, Math.trunc(params.previousRemainderSeconds || 0)));
-  const safeDelta = Math.max(0, Math.trunc(params.deltaActiveSeconds || 0));
-  const currentMinutesToday = Math.max(0, Math.trunc(params.minutesAwardedToday || 0));
-  const currentPointsToday = Math.max(0, Math.trunc(params.pointsAwardedToday_x100000 || 0));
-  const currentActiveToday = Math.max(0, Math.trunc(params.activeSecondsToday || 0));
-  const dailySecondsLimit = dailyMinutesLimit * 60;
-  const dailyMaxPoints = dailyMinutesLimit * rewardPerMinute;
+  const secondsPerBlock = Math.max(
+    60,
+    Math.trunc(params.eligibleSecondsPerBlock ?? CONFIRMED_REWARDS_X100000.LIVE_TV_SECONDS_PER_BLOCK)
+  );
+  const dailyLimitMinutes = Math.max(0, Math.trunc(params.dailyActiveLimitMinutes || 0));
+  const dailyLimitSeconds = dailyLimitMinutes * 60;
 
-  if (
-    currentMinutesToday >= dailyMinutesLimit ||
-    currentPointsToday >= dailyMaxPoints ||
-    currentActiveToday >= dailySecondsLimit
-  ) {
+  if (params.rewardEnabled === false || dailyLimitMinutes <= 0) {
     return {
-      addedEligibleSeconds: 0,
-      completedMinutesAwarded: 0,
-      newRemainderSeconds: 0,
+      acceptedActiveSeconds: 0,
+      newActiveSecondsToday: params.activeSecondsToday,
+      newRemainderSeconds: params.previousRemainderSeconds,
+      blocksAwarded: 0,
+      newBlocksAwardedToday: params.blocksAwardedToday,
       pointsAwarded_x100000: 0,
-      newMinutesAwardedToday: currentMinutesToday,
-      newPointsAwardedToday_x100000: currentPointsToday,
-      newActiveSecondsToday: currentActiveToday,
-      dailyCapReached: true,
+      newPointsAwardedToday_x100000: params.pointsAwardedToday_x100000,
+      dailyCapReached: false,
+      rewardConfigPending: dailyLimitMinutes <= 0,
     };
   }
 
-  const remainingSecondsQuota = Math.max(0, dailySecondsLimit - currentActiveToday);
-  const addedEligibleSeconds = Math.min(safeDelta, remainingSecondsQuota);
-  const accumulated = prevRem + addedEligibleSeconds;
-  const rawCompletedMinutes = Math.floor(accumulated / 60);
-  const remainingMinutesQuota = Math.max(0, dailyMinutesLimit - currentMinutesToday);
-  const completedMinutesAwarded = Math.min(rawCompletedMinutes, remainingMinutesQuota);
-  const newActiveSecondsToday = currentActiveToday + addedEligibleSeconds;
-  const newMinutesAwardedToday = currentMinutesToday + completedMinutesAwarded;
-  const pointsAwarded_x100000 = completedMinutesAwarded * rewardPerMinute;
-  const newPointsAwardedToday_x100000 = Math.min(
-    dailyMaxPoints,
-    currentPointsToday + pointsAwarded_x100000
-  );
-  const dailyCapReached =
-    newMinutesAwardedToday >= dailyMinutesLimit ||
-    newPointsAwardedToday_x100000 >= dailyMaxPoints ||
-    newActiveSecondsToday >= dailySecondsLimit;
-
-  const newRemainderSeconds = dailyCapReached ? 0 : accumulated % 60;
+  const remainingCapSec = Math.max(0, dailyLimitSeconds - params.activeSecondsToday);
+  const safeDelta = Math.max(0, Math.min(Math.trunc(params.deltaActiveSeconds || 0), remainingCapSec));
+  const totalSeconds = Math.max(0, Math.trunc(params.previousRemainderSeconds || 0)) + safeDelta;
+  const blocksAwarded = Math.floor(totalSeconds / secondsPerBlock);
+  const newRemainderSeconds = totalSeconds % secondsPerBlock;
+  const pointsAwarded_x100000 = blocksAwarded * rewardPerBlock;
+  const newActiveSecondsToday = params.activeSecondsToday + safeDelta;
 
   return {
-    addedEligibleSeconds,
-    completedMinutesAwarded,
-    newRemainderSeconds,
-    pointsAwarded_x100000,
-    newMinutesAwardedToday,
-    newPointsAwardedToday_x100000,
+    acceptedActiveSeconds: safeDelta,
     newActiveSecondsToday,
-    dailyCapReached,
+    newRemainderSeconds,
+    blocksAwarded,
+    newBlocksAwardedToday: params.blocksAwardedToday + blocksAwarded,
+    pointsAwarded_x100000,
+    newPointsAwardedToday_x100000: params.pointsAwardedToday_x100000 + pointsAwarded_x100000,
+    dailyCapReached: newActiveSecondsToday >= dailyLimitSeconds,
+    rewardConfigPending: false,
   };
 }

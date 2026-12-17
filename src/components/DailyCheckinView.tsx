@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { CalendarCheck2, CheckCircle2, Flame } from 'lucide-react';
+import { CalendarCheck2, CheckCircle2, ShieldCheck } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useRewards } from '../context/RewardsContext';
 import { getDhakaDateString } from '../data/mockSandbox';
 import { formatPointsX100000 } from '../utils/points';
 
 export const DailyCheckinView: React.FC = () => {
-  const { t } = useLanguage();
+  const { language, t } = useLanguage();
   const { checkins, settings, claimDailyCheckin, busyAction } = useRewards();
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [dhakaClock, setDhakaClock] = useState<string>('');
@@ -35,6 +35,8 @@ export const DailyCheckinView: React.FC = () => {
     setFeedback({ ok: res.ok, text: res.message });
   };
 
+  const dailyRewardLabel = formatPointsX100000(settings.checkinDailyPoints_x100000);
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
@@ -59,19 +61,19 @@ export const DailyCheckinView: React.FC = () => {
         </div>
       )}
 
-      {/* Streak Hero */}
+      {/* Daily Login Hero */}
       <div className="glossy-navy-card rounded-3xl p-6 md:p-8 text-white flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div className="flex items-center gap-5">
           <div className="w-16 h-16 rounded-2xl bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
-            <Flame className="w-8 h-8 text-[#F5A623]" />
+            <CalendarCheck2 className="w-8 h-8 text-[#EAF1FC]" />
           </div>
           <div>
-            <div className="text-xs text-white/75 mb-1">{t.checkin.currentStreak}</div>
+            <div className="text-xs text-white/75 mb-1">{t.checkin.dailyReward}</div>
             <div className="text-3xl font-bold tabular-nums">
-              {currentStreak} {t.checkin.days}
+              +{dailyRewardLabel} {t.common.pts}
             </div>
-            <div className="text-xs text-white/75 mt-1">
-              Date Key: <span className="font-mono">{todayDhaka}</span>
+            <div className="text-xs text-white/75 mt-1 tabular-nums">
+              Date Key: <span className="font-mono">{todayDhaka}</span> · Consecutive Days: {currentStreak}
             </div>
           </div>
         </div>
@@ -91,14 +93,10 @@ export const DailyCheckinView: React.FC = () => {
         </button>
       </div>
 
-      {/* 7-Day Visual Streak Strip */}
+      {/* 7-Day Flat Visual Calendar Strip */}
       <div className="grid grid-cols-3 sm:grid-cols-7 gap-3">
         {[1, 2, 3, 4, 5, 6, 7].map((day) => {
           const completed = day <= (currentStreak % 7 || (currentStreak > 0 ? 7 : 0));
-          const isWeekly = day === 7;
-          const pts_x100000 = isWeekly
-            ? settings.checkinDailyPoints_x100000 + settings.checkinWeeklyBonus_x100000
-            : settings.checkinDailyPoints_x100000;
           return (
             <div
               key={day}
@@ -110,35 +108,28 @@ export const DailyCheckinView: React.FC = () => {
             >
               <div className="text-xs font-semibold mb-1">Day {day}</div>
               <div className="text-base font-bold font-mono tabular-nums text-[#174EA6]">
-                +{formatPointsX100000(pts_x100000)}
+                +{dailyRewardLabel}
               </div>
               <div className="text-[11px] text-[#0B1F45]/55 mt-1">
-                {completed ? 'Claimed' : isWeekly ? 'Weekly Bonus' : 'Daily'}
+                {completed ? 'Claimed' : 'Daily'}
               </div>
             </div>
           );
         })}
       </div>
 
-      {/* Reward Tiers */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="glass-surface rounded-2xl p-5">
-          <div className="text-xs text-[#0B1F45]/60 mb-1">{t.checkin.dailyReward}</div>
-          <div className="text-xl font-bold text-[#0B1F45] tabular-nums">
-            +{formatPointsX100000(settings.checkinDailyPoints_x100000)} {t.common.pts}
+      {/* Policy Disclosure */}
+      <div className="glass-surface rounded-2xl p-5 flex items-start gap-3">
+        <ShieldCheck className="w-5 h-5 text-[#174EA6] shrink-0 mt-0.5" />
+        <div className="text-xs text-[#0B1F45]/75 space-y-1">
+          <div className="font-bold text-[#0B1F45]">
+            {language === 'bn' ? 'দৈনিক লগইন নীতি' : 'Daily Login Reward Policy'}
           </div>
-        </div>
-        <div className="glass-surface rounded-2xl p-5">
-          <div className="text-xs text-[#0B1F45]/60 mb-1">{t.checkin.weeklyBonus}</div>
-          <div className="text-xl font-bold text-[#174EA6] tabular-nums">
-            +{formatPointsX100000(settings.checkinWeeklyBonus_x100000)} {t.common.pts}
-          </div>
-        </div>
-        <div className="glass-surface rounded-2xl p-5">
-          <div className="text-xs text-[#0B1F45]/60 mb-1">{t.checkin.monthlyBonus}</div>
-          <div className="text-xl font-bold text-[#16A36A] tabular-nums">
-            +{formatPointsX100000(settings.checkinMonthlyBonus_x100000)} {t.common.pts}
-          </div>
+          <p>
+            {language === 'bn'
+              ? `প্রতিটি নিবন্ধিত অ্যাকাউন্ট Asia/Dhaka দিনে একবার +${dailyRewardLabel} পয়েন্ট দাবি করতে পারবেন। গেস্ট মোডে কোনো পয়েন্ট যুক্ত হয় না এবং রিফ্রেশ বা একাধিক ডিভাইস দিয়ে ডুপ্লিকেট দাবি সার্ভার থেকে ব্লক করা হয়।`
+              : `Registered members earn a flat +${dailyRewardLabel} ${t.common.pts} once per Asia/Dhaka calendar day, protected by a deterministic server-side idempotency key. Guest accounts cannot claim daily login rewards, and no extra weekly or monthly streak bonuses apply.`}
+          </p>
         </div>
       </div>
 
@@ -148,16 +139,16 @@ export const DailyCheckinView: React.FC = () => {
           <h3 className="text-sm font-bold text-[#0B1F45]">{t.checkin.history}</h3>
         </div>
         {checkins.length === 0 ? (
-          <div className="p-8 text-center text-xs text-[#0B1F45]/60">No check-in history yet.</div>
+          <div className="p-8 text-center text-xs text-[#0B1F45]/60">No daily login claims recorded yet.</div>
         ) : (
           <div className="divide-y divide-[#174EA6]/8">
             {checkins.map((c) => (
               <div key={c.checkinId} className="px-6 py-3.5 flex items-center justify-between text-xs">
                 <div>
                   <div className="font-semibold text-[#0B1F45]">
-                    {c.dhakaDate} · Streak Day {c.streakCount}
+                    {c.dhakaDate} · Day {c.streakCount}
                   </div>
-                  <div className="text-[#0B1F45]/55 capitalize">{c.bonusType} reward</div>
+                  <div className="text-[#0B1F45]/55 capitalize">{c.bonusType} login reward</div>
                 </div>
                 <span className="font-mono font-bold text-[#16A36A] tabular-nums">
                   +{formatPointsX100000(c.rewardPoints_x100000)} {t.common.pts}

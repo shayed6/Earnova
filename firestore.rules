@@ -81,7 +81,7 @@ service cloud.firestore {
         && data.keys().hasOnly(['transactionId', 'userId', 'type', 'points_x100000', 'status', 'source', 'referenceId', 'idempotencyKey', 'description', 'descriptionBn', 'createdAt', 'metadata'])
         && isValidId(data.transactionId)
         && isValidId(data.userId)
-        && data.type in ['QUIZ_REWARD', 'REWARD_VIDEO', 'REFERRAL_REWARD', 'SOCIAL_VIDEO_REWARD', 'DAILY_CHECKIN', 'GAME_REWARD', 'REDEMPTION', 'ADMIN_ADJUSTMENT']
+        && data.type in ['QUIZ_REWARD', 'REWARD_VIDEO', 'REFERRAL_REWARD', 'SOCIAL_VIDEO_REWARD', 'DAILY_CHECKIN', 'LIVE_TV_REWARD', 'GAME_REWARD', 'REDEMPTION', 'ADMIN_ADJUSTMENT']
         && data.points_x100000 is int
         && data.status in ['completed', 'pending', 'reversed', 'failed']
         && data.source is string && data.source.size() >= 1 && data.source.size() <= 64
@@ -166,90 +166,33 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    function isValidGiftCard(data) {
-      return data.keys().hasAll(['id', 'category', 'title', 'valueLabel', 'pointsRequired_x100000', 'stockCount', 'active'])
-        && data.keys().hasOnly(['id', 'category', 'title', 'titleBn', 'valueLabel', 'pointsRequired_x100000', 'stockCount', 'imageKey', 'active', 'supplierMode', 'createdAt'])
-        && isValidId(data.id)
-        && data.category in ['Google Play', 'Amazon', 'Steam', 'Other']
-        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
-        && (!('titleBn' in data) || (data.titleBn is string && data.titleBn.size() <= 100))
-        && data.valueLabel is string && data.valueLabel.size() >= 1 && data.valueLabel.size() <= 32
-        && data.pointsRequired_x100000 is int && data.pointsRequired_x100000 >= 100000
-        && data.stockCount is int && data.stockCount >= 0
-        && data.active is bool;
-    }
-
     function isValidRechargeRequest(data) {
       return data.keys().hasAll(['requestId', 'userId', 'operator', 'phoneNumber', 'amountBdt', 'pointsRequired_x100000', 'status', 'createdAt'])
-        && data.keys().hasOnly(['requestId', 'userId', 'operator', 'phoneNumber', 'amountBdt', 'pointsRequired_x100000', 'status', 'providerReference', 'adminNote', 'createdAt', 'processedAt'])
+        && data.keys().hasOnly(['requestId', 'userId', 'operator', 'phoneNumber', 'amountBdt', 'pointsRequired_x100000', 'status', 'clientIdempotencyKey', 'providerReference', 'adminNote', 'processedBy', 'createdAt', 'processedAt', 'completedAt', 'rejectedAt'])
         && isValidId(data.requestId)
         && isValidId(data.userId)
         && data.operator in ['Grameenphone', 'Robi', 'Banglalink', 'Airtel', 'Teletalk']
         && data.phoneNumber is string && data.phoneNumber.size() >= 11 && data.phoneNumber.size() <= 14 && data.phoneNumber.matches('^(\\+?88)?01[3-9][0-9]{8}$')
-        && data.amountBdt is int && data.amountBdt >= 10 && data.amountBdt <= 5000
-        && data.pointsRequired_x100000 is int && data.pointsRequired_x100000 >= 100000
+        && data.amountBdt is int && data.amountBdt >= 50 && data.amountBdt <= 5000
+        && data.pointsRequired_x100000 is int && data.pointsRequired_x100000 >= 1000000000
         && data.status in ['pending', 'processing', 'completed', 'rejected']
         && data.createdAt is timestamp;
     }
 
-    function isValidGameCatalog(data) {
-      return data.keys().hasAll(['id', 'slug', 'title', 'category', 'status', 'active', 'sortOrder'])
-        && data.keys().hasOnly(['id', 'slug', 'title', 'titleBn', 'category', 'categoryBn', 'description', 'descriptionBn', 'thumbnailUrl', 'status', 'active', 'sortOrder', 'featured'])
-        && isValidId(data.id)
-        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 64
-        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
-        && data.category is string && data.category.size() >= 1 && data.category.size() <= 48
-        && data.status in ['playable', 'coming_soon']
-        && data.active is bool
-        && data.sortOrder is int;
-    }
-
-    function isValidGameSettings(data) {
-      return data.keys().hasAll(['rewardEnabled', 'rewardPerActiveMinute_x100000', 'dailyActiveLimitMinutes', 'dailyMaxPoints_x100000', 'advertisementEnabled'])
-        && data.keys().hasOnly(['rewardEnabled', 'rewardPerActiveMinute_x100000', 'dailyActiveLimitMinutes', 'dailyActiveLimitSeconds', 'dailyMaxPoints_x100000', 'advertisementEnabled', 'adProviderLabel', 'updatedAt'])
-        && data.rewardEnabled is bool
-        && data.rewardPerActiveMinute_x100000 is int && data.rewardPerActiveMinute_x100000 >= 0 && data.rewardPerActiveMinute_x100000 <= 1000000
-        && data.dailyActiveLimitMinutes is int && data.dailyActiveLimitMinutes >= 1 && data.dailyActiveLimitMinutes <= 1440
-        && data.dailyMaxPoints_x100000 is int && data.dailyMaxPoints_x100000 >= 0
-        && data.advertisementEnabled is bool;
-    }
-
-    function isValidGameRewardLedger(data) {
-      return data.keys().hasAll(['ledgerId', 'userId', 'gameId', 'sessionId', 'dhakaDate', 'minutesAwarded', 'pointsAwarded_x100000', 'transactionId', 'createdAt'])
-        && data.keys().hasOnly(['ledgerId', 'userId', 'gameId', 'sessionId', 'dhakaDate', 'minutesAwarded', 'pointsAwarded_x100000', 'transactionId', 'createdAt'])
-        && isValidId(data.ledgerId)
+    function isValidWithdrawalRequest(data) {
+      return data.keys().hasAll(['withdrawalId', 'userId', 'methodId', 'methodLabel', 'accountNumber', 'pointsRequired_x100000', 'grossBdt', 'feeBdt', 'netBdt', 'status', 'createdAt'])
+        && data.keys().hasOnly(['withdrawalId', 'userId', 'methodId', 'methodLabel', 'accountNumber', 'pointsRequired_x100000', 'grossBdt', 'feeBdt', 'netBdt', 'status', 'clientIdempotencyKey', 'providerReference', 'adminNote', 'processedBy', 'createdAt', 'processedAt', 'completedAt', 'rejectedAt'])
+        && isValidId(data.withdrawalId)
         && isValidId(data.userId)
-        && isValidId(data.gameId)
-        && isValidId(data.sessionId)
-        && data.dhakaDate is string && data.dhakaDate.size() <= 16
-        && data.minutesAwarded is int && data.minutesAwarded >= 1
-        && data.pointsAwarded_x100000 is int && data.pointsAwarded_x100000 >= 0
-        && isValidId(data.transactionId)
+        && data.methodId in ['bkash', 'nagad']
+        && data.methodLabel is string && data.methodLabel.size() >= 1 && data.methodLabel.size() <= 32
+        && data.accountNumber is string && data.accountNumber.size() >= 11 && data.accountNumber.size() <= 14 && data.accountNumber.matches('^(\\+?88)?01[3-9][0-9]{8}$')
+        && data.pointsRequired_x100000 is int && data.pointsRequired_x100000 >= 10000000000
+        && data.grossBdt is number && data.grossBdt >= 500
+        && data.feeBdt is number && data.feeBdt >= 0 && data.feeBdt <= 100
+        && data.netBdt is number && data.netBdt > 0
+        && data.status in ['pending', 'processing', 'completed', 'rejected']
         && data.createdAt is timestamp;
-    }
-
-    function isValidGameUserProgress(data) {
-      return data.keys().hasAll(['uid', 'dhakaDate', 'activeSecondsToday', 'minutesAwardedToday', 'pointsAwardedToday_x100000', 'remainderSeconds', 'dailyCapReached', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'dhakaDate', 'activeSecondsToday', 'minutesAwardedToday', 'pointsAwardedToday_x100000', 'remainderSeconds', 'dailyLimitMinutes', 'dailyMaxPoints_x100000', 'rewardPerActiveMinute_x100000', 'dailyCapReached', 'activeSessionId', 'updatedAt'])
-        && isValidId(data.uid)
-        && data.dhakaDate is string && data.dhakaDate.size() <= 16
-        && data.activeSecondsToday is int && data.activeSecondsToday >= 0
-        && data.minutesAwardedToday is int && data.minutesAwardedToday >= 0
-        && data.pointsAwardedToday_x100000 is int && data.pointsAwardedToday_x100000 >= 0
-        && data.remainderSeconds is int && data.remainderSeconds >= 0 && data.remainderSeconds < 60
-        && data.dailyCapReached is bool
-        && data.updatedAt is timestamp;
-    }
-
-    function isValidGamePuzzleProgress(data) {
-      return data.keys().hasAll(['progressId', 'userId', 'gameId', 'unlockedLevel', 'completedLevels', 'updatedAt'])
-        && data.keys().hasOnly(['progressId', 'userId', 'gameId', 'unlockedLevel', 'completedLevels', 'updatedAt'])
-        && isValidId(data.progressId)
-        && isValidId(data.userId)
-        && isValidId(data.gameId)
-        && data.unlockedLevel is int && data.unlockedLevel >= 1 && data.unlockedLevel <= 30
-        && data.completedLevels is map
-        && data.updatedAt is timestamp;
     }
 
     function isValidTvChannel(data) {
@@ -292,7 +235,7 @@ service cloud.firestore {
     function isValidTvAdvertisement(data) {
       return data.keys().hasAll(['placementId', 'provider', 'width', 'height', 'isEnabled', 'displayPriority', 'updatedAt'])
         && data.keys().hasOnly(['placementId', 'label', 'provider', 'configuration', 'width', 'height', 'isEnabled', 'displayPriority', 'tvSafeNonIntrusive', 'updatedAt'])
-        && data.placementId in ['LIVE_TV_RIGHT_SIDEBAR', 'LIVE_TV_BELOW_PLAYER', 'LIVE_TV_BELOW_CHANNEL_LIST', 'LIVE_TV_MOBILE_BELOW_PLAYER', 'LIVE_TV_CATEGORY_PAGE']
+        && data.placementId in ['LIVE_TV_RIGHT_SIDEBAR', 'LIVE_TV_BELOW_PLAYER', 'LIVE_TV_BELOW_CHANNEL_LIST', 'LIVE_TV_MOBILE_BELOW_PLAYER', 'LIVE_TV_CATEGORY_PAGE', 'LIVE_TV_CHANNEL_GRID']
         && data.provider in ['adsterra', 'unconfigured']
         && (!('configuration' in data) || data.configuration == null || data.configuration is map)
         && data.width is int && data.width >= 0 && data.width <= 1200
@@ -317,13 +260,17 @@ service cloud.firestore {
 
     function isValidTvSettings(data) {
       return data.keys().hasAll(['enabled', 'maintenanceMode', 'defaultCategory', 'enabledCategories', 'featuredChannelIds', 'updatedAt'])
-        && data.keys().hasOnly(['enabled', 'maintenanceMode', 'maintenanceMessage', 'defaultCategory', 'enabledCategories', 'featuredChannelIds', 'updatedAt'])
+        && data.keys().hasOnly(['enabled', 'maintenanceMode', 'maintenanceMessage', 'defaultCategory', 'enabledCategories', 'featuredChannelIds', 'rewardEnabled', 'rewardPointsPerBlock_x100000', 'eligibleSecondsPerBlock', 'dailyActiveLimitMinutes', 'updatedAt'])
         && data.enabled is bool
         && data.maintenanceMode is bool
         && (!('maintenanceMessage' in data) || (data.maintenanceMessage is string && data.maintenanceMessage.size() <= 300))
         && data.defaultCategory is string && data.defaultCategory.size() >= 1 && data.defaultCategory.size() <= 64
         && data.enabledCategories is list && data.enabledCategories.size() <= 20
         && data.featuredChannelIds is list && data.featuredChannelIds.size() <= 50
+        && (!('rewardEnabled' in data) || data.rewardEnabled is bool)
+        && (!('rewardPointsPerBlock_x100000' in data) || (data.rewardPointsPerBlock_x100000 is int && data.rewardPointsPerBlock_x100000 >= 1000))
+        && (!('eligibleSecondsPerBlock' in data) || (data.eligibleSecondsPerBlock is int && data.eligibleSecondsPerBlock >= 60))
+        && (!('dailyActiveLimitMinutes' in data) || (data.dailyActiveLimitMinutes is int && data.dailyActiveLimitMinutes >= 0 && data.dailyActiveLimitMinutes <= 1440))
         && data.updatedAt is timestamp;
     }
 
@@ -467,7 +414,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // 13. Mobile Recharge Requests (Read owner/admin; only admin/server completes or updates)
+    // 13. Mobile Recharge Requests (Read owner/admin; only admin/server creates or updates)
     match /recharge_requests/{requestId} {
       allow get: if isValidId(requestId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
@@ -476,62 +423,59 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 14. Gift Cards & Redemptions (Active gift cards browsable by guests; redemptions strictly owner/admin)
+    // 14. Cash Withdrawal Requests (Read owner/admin; zero direct client writes)
+    match /withdrawal_requests/{withdrawalId} {
+      allow get: if isValidId(withdrawalId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(withdrawalId) && isAdmin() && isValidWithdrawalRequest(incoming());
+      allow update: if isValidId(withdrawalId) && isAdmin() && isValidWithdrawalRequest(incoming());
+      allow delete: if false;
+    }
+
+    // 15. Deprecated Gift Cards & Games Collections (Read-only historical audit records preserved; all writes blocked)
     match /gift_cards/{giftCardId} {
-      allow get: if isValidId(giftCardId) && (existing().active == true || isAdmin());
-      allow list: if resource.data.active == true || isAdmin();
-      allow create, update: if isValidId(giftCardId) && isAdmin() && isValidGiftCard(incoming());
-      allow delete: if isValidId(giftCardId) && isAdmin();
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
     }
 
     match /gift_card_redemptions/{redemptionId} {
       allow get: if isValidId(redemptionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create, update: if isValidId(redemptionId) && isAdmin();
-      allow delete: if false;
+      allow create, update, delete: if false;
     }
 
-    // 15. Games Arcade Collections (Server-enforced active minute verification; zero direct client writes)
     match /games/{gameId} {
-      allow get: if isValidId(gameId) && (existing().active == true || isAdmin());
-      allow list: if resource.data.active == true || isAdmin();
-      allow create, update: if isValidId(gameId) && isAdmin() && isValidGameCatalog(incoming());
-      allow delete: if isValidId(gameId) && isAdmin();
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
     }
 
     match /game_settings/{settingId} {
-      allow get: if isValidId(settingId) && (settingId == 'global' || isAdmin());
-      allow list: if isAdmin();
-      allow create, update: if isValidId(settingId) && isAdmin() && isValidGameSettings(incoming());
-      allow delete: if false;
+      allow get, list: if isAdmin();
+      allow create, update, delete: if false;
     }
 
     match /game_sessions/{sessionId} {
       allow get: if isValidId(sessionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create, update: if isValidId(sessionId) && isAdmin();
-      allow delete: if false;
+      allow create, update, delete: if false;
     }
 
     match /game_reward_ledger/{ledgerId} {
       allow get: if isValidId(ledgerId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create: if isValidId(ledgerId) && isAdmin() && isValidGameRewardLedger(incoming());
-      allow update, delete: if false;
+      allow create, update, delete: if false;
     }
 
     match /game_user_progress/{uid} {
       allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
       allow list: if isAdmin();
-      allow create, update: if isValidId(uid) && isAdmin() && isValidGameUserProgress(incoming());
-      allow delete: if false;
+      allow create, update, delete: if false;
     }
 
     match /game_puzzle_progress/{progressId} {
       allow get: if isValidId(progressId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
       allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
-      allow create, update: if isValidId(progressId) && isAdmin() && isValidGamePuzzleProgress(incoming());
-      allow delete: if false;
+      allow create, update, delete: if false;
     }
 
     // 16. Public Video Campaigns, Reward Campaigns, App Settings, Leaderboards
@@ -626,6 +570,28 @@ service cloud.firestore {
       allow get: if isValidId(settingId) && (settingId == 'global' || isAdmin());
       allow list: if isAdmin();
       allow create, update: if isValidId(settingId) && isAdmin() && isValidTvSettings(incoming());
+      allow delete: if false;
+    }
+
+    // 19. Rewardly Live TV Watch Rewards (Server-validated viewing sessions & immutable block ledger)
+    match /tvViewingSessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create, update: if isValidId(sessionId) && isAdmin();
+      allow delete: if false;
+    }
+
+    match /tvRewardLedger/{ledgerId} {
+      allow get: if isValidId(ledgerId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow create: if isValidId(ledgerId) && isAdmin();
+      allow update, delete: if false;
+    }
+
+    match /tvUserProgress/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(uid) && isAdmin();
       allow delete: if false;
     }
   }

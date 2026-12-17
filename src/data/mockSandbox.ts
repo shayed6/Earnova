@@ -2,14 +2,9 @@ import {
   AdminAuditLog,
   AdRewardRecord,
   AppSettings,
+  CashWithdrawalRequest,
   DailyCheckin,
   FraudAlert,
-  GameCatalogItem,
-  GameRewardLedgerEntry,
-  GameSettings,
-  GameUserProgress,
-  GiftCardProduct,
-  GiftCardRedemption,
   LeaderboardEntry,
   NotificationItem,
   PublicVideoCampaign,
@@ -21,6 +16,8 @@ import {
   RewardCampaign,
   SocialVideoSubmission,
   SocialViewSnapshot,
+  TvRewardLedgerEntry,
+  TvRewardSummary,
   UserProfile,
   Wallet,
   WalletTransaction,
@@ -29,13 +26,6 @@ import { BDT_PER_100_POINTS, CONFIRMED_REWARDS_X100000 } from '../utils/points';
 
 export const SANDBOX_AVATAR_URL = '/src/assets/images/avatar_member_dhaka_1796655544234.jpg';
 export const HERO_CRYSTAL_URL = '/src/assets/images/hero_rewards_crystal_1796655542998.jpg';
-
-export const GIFT_CARD_IMAGES: Record<GiftCardProduct['imageKey'], string> = {
-  google_play: '/src/assets/images/giftcard_google_play_1796655543774.jpg',
-  amazon: '/src/assets/images/giftcard_amazon_1796655543200.jpg',
-  steam: '/src/assets/images/giftcard_steam_1796655544077.jpg',
-  other: '/src/assets/images/hero_rewards_crystal_1796655542998.jpg',
-};
 
 export function getDhakaDateString(date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', {
@@ -46,157 +36,51 @@ export function getDhakaDateString(date = new Date()): string {
   }).format(date);
 }
 
-export const INITIAL_GAME_SETTINGS: GameSettings = {
-  rewardEnabled: true,
-  rewardPerActiveMinute_x100000: CONFIRMED_REWARDS_X100000.GAME_PER_ACTIVE_MINUTE, // 0.025 pts/min
-  dailyActiveLimitMinutes: CONFIRMED_REWARDS_X100000.GAME_DAILY_ACTIVE_MINUTES_LIMIT, // 500 min/day
-  dailyActiveLimitSeconds: CONFIRMED_REWARDS_X100000.GAME_DAILY_ACTIVE_SECONDS_LIMIT, // 30,000 sec/day
-  dailyMaxPoints_x100000: CONFIRMED_REWARDS_X100000.GAME_DAILY_MAX, // 12.50 pts/day
-  advertisementEnabled: false,
-  adProviderLabel: 'Games Banner Provider (Disabled by Default)',
-  updatedAt: new Date().toISOString(),
-};
-
-export const INITIAL_GAMES_CATALOG: GameCatalogItem[] = [
-  {
-    id: 'game_2048',
-    slug: '2048',
-    title: '2048 Classic',
-    titleBn: '২০৪৮ ক্লাসিক',
-    category: 'Logic & Numbers',
-    categoryBn: 'যুক্তি ও সংখ্যা',
-    description: 'Slide and merge matching crystal tiles to reach 2048. Earn 0.025 pts per active minute.',
-    descriptionBn: 'একই সংখ্যার টাইল মিলিয়ে ২০৪৮ তৈরি করুন। প্রতি সক্রিয় মিনিটে ০.০২৫ পয়েন্ট।',
-    thumbnailUrl: '/src/assets/images/game_thumb_2048_1796719061144.jpg',
-    status: 'playable',
-    active: true,
-    sortOrder: 1,
-    featured: true,
-  },
-  {
-    id: 'game_bus_stand',
-    slug: 'bus-stand',
-    title: 'Bus Stand: Short Puzzle',
-    titleBn: 'বাস স্ট্যান্ড: শর্ট পাজল',
-    category: 'Parking & Traffic Puzzle',
-    categoryBn: 'পার্কিং ও ট্রাফিক পাজল',
-    description: 'Slide parked buses out of the crowded stand to clear the exit path across 30 levels.',
-    descriptionBn: 'ভিড়ের বাস স্ট্যান্ড থেকে বাসগুলো সরিয়ে ৩০টি লেভেলে লাল বাস বের করার পথ পরিষ্কার করুন।',
-    thumbnailUrl: '/src/assets/images/game_thumb_bus_stand_1796721338985.jpg',
-    status: 'playable',
-    active: true,
-    sortOrder: 2,
-    featured: true,
-  },
-  {
-    id: 'game_word_puzzle',
-    slug: 'word-puzzle',
-    title: 'Word Sprint',
-    titleBn: 'ওয়ার্ড স্প্রিন্ট',
-    category: 'Word & Vocabulary',
-    categoryBn: 'শব্দ ও ভোকাবুলারি',
-    description: 'Build crisp English and Bangla word chains before the round timer resets.',
-    descriptionBn: 'সময়ের মধ্যে সঠিক ইংরেজি ও বাংলা শব্দের চেইন তৈরি করুন।',
-    thumbnailUrl: '/src/assets/images/game_thumb_word_puzzle_1796719063709.jpg',
-    status: 'coming_soon',
-    active: true,
-    sortOrder: 3,
-  },
-  {
-    id: 'game_memory_match',
-    slug: 'memory-match',
-    title: 'Memory Match',
-    titleBn: 'মেমোরি ম্যাচ',
-    category: 'Brain Training',
-    categoryBn: 'মস্তিষ্ক চর্চা',
-    description: 'Flip crystal cards and pair identical emblems with the fewest moves.',
-    descriptionBn: 'সর্বনিম্ন চালে একই প্রতীকের কার্ডগুলো মিলিয়ে নিন।',
-    thumbnailUrl: '/src/assets/images/game_thumb_memory_match_1796719060727.jpg',
-    status: 'coming_soon',
-    active: true,
-    sortOrder: 4,
-  },
-  {
-    id: 'game_sudoku_sprint',
-    slug: 'sudoku-sprint',
-    title: 'Sudoku Grid',
-    titleBn: 'সুডোকু গ্রিড',
-    category: 'Classic Puzzle',
-    categoryBn: 'ক্লাসিক পাজল',
-    description: 'Daily 9x9 logic puzzles designed for focus and calm mental clarity.',
-    descriptionBn: 'মনোযোগ ও যুক্তিবোধ বাড়াতে দৈনিক ৯×৯ সুডোকু চ্যালেঞ্জ।',
-    thumbnailUrl: '/src/assets/images/game_thumb_sudoku_1796719061842.jpg',
-    status: 'coming_soon',
-    active: true,
-    sortOrder: 5,
-  },
-];
-
-export const EMPTY_GAME_PROGRESS: GameUserProgress = {
-  uid: '',
-  dhakaDate: getDhakaDateString(),
-  activeSecondsToday: 0,
-  minutesAwardedToday: 0,
-  pointsAwardedToday_x100000: 0,
-  remainderSeconds: 0,
-  dailyLimitMinutes: CONFIRMED_REWARDS_X100000.GAME_DAILY_ACTIVE_MINUTES_LIMIT,
-  dailyMaxPoints_x100000: CONFIRMED_REWARDS_X100000.GAME_DAILY_MAX,
-  rewardPerActiveMinute_x100000: CONFIRMED_REWARDS_X100000.GAME_PER_ACTIVE_MINUTE,
-  dailyCapReached: false,
-  activeSessionId: null,
-  updatedAt: new Date().toISOString(),
-};
-
-export const SANDBOX_GAME_PROGRESS: GameUserProgress = {
-  uid: 'demo_user_dhaka_01',
-  dhakaDate: getDhakaDateString(),
-  activeSecondsToday: 270, // 4 min 30 sec active
-  minutesAwardedToday: 4,
-  pointsAwardedToday_x100000: 10000, // 0.10 pts
-  remainderSeconds: 30,
-  dailyLimitMinutes: CONFIRMED_REWARDS_X100000.GAME_DAILY_ACTIVE_MINUTES_LIMIT,
-  dailyMaxPoints_x100000: CONFIRMED_REWARDS_X100000.GAME_DAILY_MAX,
-  rewardPerActiveMinute_x100000: CONFIRMED_REWARDS_X100000.GAME_PER_ACTIVE_MINUTE,
-  dailyCapReached: false,
-  activeSessionId: null,
-  updatedAt: new Date().toISOString(),
-};
-
-export const SANDBOX_GAME_LEDGER: GameRewardLedgerEntry[] = [
-  {
-    ledgerId: 'gled_demo_4',
-    userId: 'demo_user_dhaka_01',
-    gameId: 'game_2048',
-    sessionId: 'gsess_demo_1',
-    dhakaDate: getDhakaDateString(),
-    minutesAwarded: 4,
-    pointsAwarded_x100000: 10000, // 0.10 pts
-    transactionId: 'TXN-984220',
-    createdAt: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
-  },
-];
-
 export const INITIAL_APP_SETTINGS: AppSettings = {
+  economyVersion: 3,
   conversionRateBdtPer100Pts: BDT_PER_100_POINTS, // 100 pts = 0.50 BDT (1 pt = 0.005 BDT)
-  minRedemptionPoints_x100000: 20000000, // 200 pts
-  maxDailyRedemptionPoints_x100000: 500000000, // 5,000 pts
+  minRedemptionPoints_x100000: CONFIRMED_REWARDS_X100000.RECHARGE_MIN_POINTS, // 10,000 pts
+  maxDailyRedemptionPoints_x100000: 100000000000, // 1,000,000 pts
   dailyEarnCapPoints_x100000: 100000000, // 1,000 pts
   dailyQuizLimit: 100,
-  quizPointsPerCorrect_x100000: CONFIRMED_REWARDS_X100000.QUIZ_CORRECT, // 0.05 pts
+  quizPointsPerCorrect_x100000: CONFIRMED_REWARDS_X100000.QUIZ_CORRECT, // 0.25 pts
   dailyAdLimit: CONFIRMED_REWARDS_X100000.REWARD_VIDEO_DAILY_LIMIT, // 5 videos/day
   adPointsPerCompletion_x100000: CONFIRMED_REWARDS_X100000.REWARD_VIDEO, // 5 pts/video
   adDailyMaxPoints_x100000: CONFIRMED_REWARDS_X100000.REWARD_VIDEO_DAILY_MAX, // 25 pts/day
   adProviderConfigured: false,
   adProviderName: 'Google AdMob / AppLovin MAX SSV (Provider Secret Required)',
+  rechargeEnabled: true,
+  minRechargePoints_x100000: CONFIRMED_REWARDS_X100000.RECHARGE_MIN_POINTS, // 10,000 pts = 50 BDT
+  enabledRechargeOperators: ['Grameenphone', 'Robi', 'Banglalink', 'Airtel', 'Teletalk'],
   rechargeProviderConfigured: false,
-  rechargeProviderName: 'Manual Admin Fulfillment (BD Telecom Aggregator Pending)',
-  checkinDailyPoints_x100000: CONFIRMED_REWARDS_X100000.DAILY_CHECKIN_BASE, // 15 pts
-  checkinWeeklyBonus_x100000: CONFIRMED_REWARDS_X100000.DAILY_CHECKIN_WEEKLY, // 60 pts
-  checkinMonthlyBonus_x100000: CONFIRMED_REWARDS_X100000.DAILY_CHECKIN_MONTHLY, // 250 pts
+  rechargeProviderName: 'Manual Admin Fulfillment (No Telecom API Connected)',
+  withdrawalEnabled: true,
+  minWithdrawalPoints_x100000: CONFIRMED_REWARDS_X100000.WITHDRAWAL_MIN_POINTS, // 100,000 pts = 500 BDT
+  withdrawalMethods: [
+    {
+      id: 'bkash',
+      label: 'bKash',
+      enabled: false,
+      feeBdt: 0,
+      accountPlaceholder: '01XXXXXXXXX',
+      instructions: 'Manual bKash disbursement verified by Admin.',
+    },
+    {
+      id: 'nagad',
+      label: 'Nagad',
+      enabled: false,
+      feeBdt: 0,
+      accountPlaceholder: '01XXXXXXXXX',
+      instructions: 'Manual Nagad disbursement verified by Admin.',
+    },
+  ],
+  quizAdEveryQuestions: 10,
+  quizAdPlacement: null,
+  checkinDailyPoints_x100000: CONFIRMED_REWARDS_X100000.DAILY_LOGIN, // 0.02 pts
   referralRewardPoints_x100000: CONFIRMED_REWARDS_X100000.REFERRAL_BONUS, // 500 pts
   referralQualificationThreshold_x100000: CONFIRMED_REWARDS_X100000.REFERRAL_THRESHOLD, // 5,000 qualifying pts
   referralQualificationRule:
-    'Referred friend must earn 5,000 qualifying points from quizzes, games, reward videos, check-ins, or social views (referral bonuses excluded; redemptions do not reduce qualifying points).',
+    'Referred friend must earn 5,000 qualifying points from quizzes, Live TV watch rewards, reward videos, daily login check-ins, or social views (referral bonuses excluded; redemptions do not reduce qualifying points).',
   socialPointsPer500Views_x100000: CONFIRMED_REWARDS_X100000.SOCIAL_PER_500_VIEWS, // 30 pts / 500 views
   socialPlatforms: [
     {
@@ -238,10 +122,64 @@ export const INITIAL_APP_SETTINGS: AppSettings = {
     checkin: true,
     referral: true,
     social: true,
-    games: true,
   },
   updatedAt: new Date().toISOString(),
 };
+
+export const EMPTY_TV_REWARD_SUMMARY: TvRewardSummary = {
+  dhakaDate: getDhakaDateString(),
+  rewardEnabled: true,
+  rewardConfigPending: true,
+  rewardsActive: false,
+  dailyCapReached: false,
+  rewardPointsPerBlock_x100000: CONFIRMED_REWARDS_X100000.LIVE_TV_PER_10_MIN, // 1.00 pt
+  eligibleSecondsPerBlock: CONFIRMED_REWARDS_X100000.LIVE_TV_SECONDS_PER_BLOCK, // 600s
+  dailyActiveLimitMinutes: 0,
+  dailyActiveLimitSeconds: 0,
+  dailyMaxPoints_x100000: 0,
+  activeSecondsToday: 0,
+  blocksAwardedToday: 0,
+  pointsAwardedToday_x100000: 0,
+  remainderSeconds: 0,
+  secondsUntilNextPoint: 600,
+  totalEligibleSeconds: 0,
+  totalPointsEarned_x100000: 0,
+};
+
+export const SANDBOX_TV_REWARD_SUMMARY: TvRewardSummary = {
+  dhakaDate: getDhakaDateString(),
+  rewardEnabled: true,
+  rewardConfigPending: false,
+  rewardsActive: true,
+  dailyCapReached: false,
+  rewardPointsPerBlock_x100000: CONFIRMED_REWARDS_X100000.LIVE_TV_PER_10_MIN,
+  eligibleSecondsPerBlock: CONFIRMED_REWARDS_X100000.LIVE_TV_SECONDS_PER_BLOCK,
+  dailyActiveLimitMinutes: 120,
+  dailyActiveLimitSeconds: 7200,
+  dailyMaxPoints_x100000: 1200000, // 12 pts
+  activeSecondsToday: 900, // 15 min active
+  blocksAwardedToday: 1,
+  pointsAwardedToday_x100000: 100000, // 1.00 pt
+  remainderSeconds: 300, // 5 min carried forward
+  secondsUntilNextPoint: 300,
+  totalEligibleSeconds: 2700,
+  totalPointsEarned_x100000: 400000,
+};
+
+export const SANDBOX_TV_LEDGER: TvRewardLedgerEntry[] = [
+  {
+    ledgerId: 'tvrew_demo_1',
+    userId: 'demo_user_dhaka_01',
+    sessionId: 'tvsess_demo_1',
+    channelId: 'ch_bd_jamuna',
+    channelName: 'Jamuna TV Live',
+    blocksAwarded: 1,
+    eligibleSecondsAdded: 600,
+    pointsAwarded_x100000: 100000,
+    dhakaDate: getDhakaDateString(),
+    createdAt: new Date(Date.now() - 35 * 60 * 1000).toISOString(),
+  },
+];
 
 export const INITIAL_QUIZ_CATEGORIES: QuizCategory[] = [
   {
@@ -279,7 +217,7 @@ export const INITIAL_QUIZ_CHALLENGES: QuizChallenge[] = [
     promptBn: 'বাংলাদেশে আনুষ্ঠানিকভাবে কোন টাইমজোন ব্যবহৃত হয়?',
     options: ['UTC+5 (Asia/Karachi)', 'UTC+6 (Asia/Dhaka)', 'UTC+7 (Asia/Bangkok)', 'UTC+5:30 (Asia/Kolkata)'],
     optionsBn: ['UTC+5 (করাচি)', 'UTC+6 (এশিয়া/ঢাকা)', 'UTC+7 (ব্যাংকক)', 'UTC+5:30 (কলকাতা)'],
-    points_x100000: 5000,
+    points_x100000: CONFIRMED_REWARDS_X100000.QUIZ_CORRECT,
     timeLimitSec: 25,
     active: true,
     correctIndex: 1,
@@ -292,7 +230,7 @@ export const INITIAL_QUIZ_CHALLENGES: QuizChallenge[] = [
     promptBn: 'পদ্মা নদীর ওপর মুন্সীগঞ্জ ও শরীয়তপুরকে সংযুক্ত করেছে কোন সেতু?',
     options: ['Bangabandhu Bridge', 'Padma Multipurpose Bridge', 'Meghna Bridge', 'Karnaphuli Tunnel'],
     optionsBn: ['বঙ্গবন্ধু সেতু', 'পদ্মা বহুমুখী সেতু', 'মেঘনা সেতু', 'কর্ণফুলী টানেল'],
-    points_x100000: 5000,
+    points_x100000: CONFIRMED_REWARDS_X100000.QUIZ_CORRECT,
     timeLimitSec: 25,
     active: true,
     correctIndex: 1,
@@ -305,7 +243,7 @@ export const INITIAL_QUIZ_CHALLENGES: QuizChallenge[] = [
     promptBn: 'বাংলাদেশের সরকারি মুদ্রার নাম কী?',
     options: ['Rupee', 'Taka (BDT)', 'Dinar', 'Ringgit'],
     optionsBn: ['রুপি', 'টাকা (BDT)', 'দিনার', 'রিংগিত'],
-    points_x100000: 5000,
+    points_x100000: CONFIRMED_REWARDS_X100000.QUIZ_CORRECT,
     timeLimitSec: 20,
     active: true,
     correctIndex: 1,
@@ -318,7 +256,7 @@ export const INITIAL_QUIZ_CHALLENGES: QuizChallenge[] = [
     promptBn: 'বাংলাদেশের বৃহত্তম সমুদ্রবন্দর কোন শহরে অবস্থিত?',
     options: ['Khulna', 'Sylhet', 'Chattogram', 'Rajshahi'],
     optionsBn: ['খুলনা', 'সিলেট', 'চট্টগ্রাম', 'রাজশাহী'],
-    points_x100000: 5000,
+    points_x100000: CONFIRMED_REWARDS_X100000.QUIZ_CORRECT,
     timeLimitSec: 20,
     active: true,
     correctIndex: 2,
@@ -341,7 +279,7 @@ export const INITIAL_QUIZ_CHALLENGES: QuizChallenge[] = [
       'ব্রাউজার সংখ্যা সংরক্ষণ করতে পারে না',
       'এতে বাংলা ফন্ট কাজ করে না',
     ],
-    points_x100000: 5000,
+    points_x100000: CONFIRMED_REWARDS_X100000.QUIZ_CORRECT,
     timeLimitSec: 30,
     active: true,
     correctIndex: 1,
@@ -364,7 +302,7 @@ export const INITIAL_QUIZ_CHALLENGES: QuizChallenge[] = [
       'ইনলাইন স্টাইল ব্যবহার করা',
       'ফন্ট ওয়েট বাড়ানো',
     ],
-    points_x100000: 5000,
+    points_x100000: CONFIRMED_REWARDS_X100000.QUIZ_CORRECT,
     timeLimitSec: 30,
     active: true,
     correctIndex: 0,
@@ -387,7 +325,7 @@ export const INITIAL_QUIZ_CHALLENGES: QuizChallenge[] = [
       'JSON শুধু ঋণাত্মক সংখ্যা সমর্থন করে',
       'টাইমস্ট্যাম্প বাতিল করতে',
     ],
-    points_x100000: 5000,
+    points_x100000: CONFIRMED_REWARDS_X100000.QUIZ_CORRECT,
     timeLimitSec: 25,
     active: true,
     correctIndex: 0,
@@ -400,7 +338,7 @@ export const INITIAL_QUIZ_CHALLENGES: QuizChallenge[] = [
     promptBn: 'প্রতি ৫০০ যাচাইকৃত ভিউতে ৩০ পয়েন্ট হলে ১,৫০০ ভিউতে কত পয়েন্ট হবে?',
     options: ['60 points', '75 points', '90 points', '120 points'],
     optionsBn: ['৬০ পয়েন্ট', '৭৫ পয়েন্ট', '৯০ পয়েন্ট', '১২০ পয়েন্ট'],
-    points_x100000: 5000,
+    points_x100000: CONFIRMED_REWARDS_X100000.QUIZ_CORRECT,
     timeLimitSec: 20,
     active: true,
     correctIndex: 2,
@@ -409,14 +347,14 @@ export const INITIAL_QUIZ_CHALLENGES: QuizChallenge[] = [
     id: 'q_global_2',
     categoryId: 'cat_global_iq',
     difficulty: 'easy',
-    prompt: 'If 1 correct quiz answer earns 0.05 points, how many points do 10 correct answers earn?',
-    promptBn: 'প্রতিটি সঠিক কুইজ উত্তরে ০.০৫ পয়েন্ট হলে ১০টি সঠিক উত্তরে কত পয়েন্ট হবে?',
-    options: ['0.05 points', '0.50 points', '5.00 points', '1.50 points'],
-    optionsBn: ['০.০৫ পয়েন্ট', '০.৫০ পয়েন্ট', '৫.০০ পয়েন্ট', '১.৫০ পয়েন্ট'],
-    points_x100000: 5000,
+    prompt: 'If 1 correct quiz answer earns 0.25 points, how many points do 4 correct answers earn?',
+    promptBn: 'প্রতিটি সঠিক কুইজ উত্তরে ০.২৫ পয়েন্ট হলে ৪টি সঠিক উত্তরে কত পয়েন্ট হবে?',
+    options: ['0.25 points', '0.50 points', '1.00 point', '2.50 points'],
+    optionsBn: ['০.২৫ পয়েন্ট', '০.৫০ পয়েন্ট', '১.০০ পয়েন্ট', '২.৫০ পয়েন্ট'],
+    points_x100000: CONFIRMED_REWARDS_X100000.QUIZ_CORRECT,
     timeLimitSec: 20,
     active: true,
-    correctIndex: 1,
+    correctIndex: 2,
   },
   {
     id: 'q_global_3',
@@ -426,61 +364,10 @@ export const INITIAL_QUIZ_CHALLENGES: QuizChallenge[] = [
     promptBn: 'প্রতি যাচাইকৃত রিওয়ার্ড ভিডিওতে ৫ পয়েন্ট (দৈনিক সর্বোচ্চ ৫টি) হলে দৈনিক সর্বোচ্চ সীমা কত?',
     options: ['15 points', '20 points', '25 points', '50 points'],
     optionsBn: ['১৫ পয়েন্ট', '২০ পয়েন্ট', '২৫ পয়েন্ট', '৫০ পয়েন্ট'],
-    points_x100000: 5000,
+    points_x100000: CONFIRMED_REWARDS_X100000.QUIZ_CORRECT,
     timeLimitSec: 20,
     active: true,
     correctIndex: 2,
-  },
-];
-
-export const INITIAL_GIFT_CARDS: GiftCardProduct[] = [
-  {
-    id: 'gc_gplay_5',
-    category: 'Google Play',
-    title: 'Google Play Gift Code ($5)',
-    titleBn: 'গুগল প্লে গিফট কোড ($৫)',
-    valueLabel: '$5 USD',
-    pointsRequired_x100000: 240000000, // 2,400 pts
-    stockCount: 14,
-    imageKey: 'google_play',
-    active: true,
-    supplierMode: 'manual_supplier',
-  },
-  {
-    id: 'gc_amazon_10',
-    category: 'Amazon',
-    title: 'Amazon Global Voucher ($10)',
-    titleBn: 'অ্যামাজন গ্লোবাল ভাউচার ($১০)',
-    valueLabel: '$10 USD',
-    pointsRequired_x100000: 480000000, // 4,800 pts
-    stockCount: 8,
-    imageKey: 'amazon',
-    active: true,
-    supplierMode: 'manual_supplier',
-  },
-  {
-    id: 'gc_steam_5',
-    category: 'Steam',
-    title: 'Steam Wallet Code ($5)',
-    titleBn: 'স্টিম ওয়ালেট কোড ($৫)',
-    valueLabel: '$5 USD',
-    pointsRequired_x100000: 245000000, // 2,450 pts
-    stockCount: 11,
-    imageKey: 'steam',
-    active: true,
-    supplierMode: 'manual_supplier',
-  },
-  {
-    id: 'gc_gplay_10',
-    category: 'Google Play',
-    title: 'Google Play Gift Code ($10)',
-    titleBn: 'গুগল প্লে গিফট কোড ($১০)',
-    valueLabel: '$10 USD',
-    pointsRequired_x100000: 475000000, // 4,750 pts
-    stockCount: 0,
-    imageKey: 'google_play',
-    active: true,
-    supplierMode: 'manual_supplier',
   },
 ];
 
@@ -562,14 +449,14 @@ export const INITIAL_PUBLIC_VIDEOS: PublicVideoCampaign[] = [
 
 export const SANDBOX_WALLET: Wallet = {
   uid: 'demo_user_dhaka_01',
-  availablePoints_x100000: 148505000, // 1,485.05 pts
-  pendingPoints_x100000: 20000000, // 200 pts
-  redeemedPoints_x100000: 64000000, // 640 pts
-  lifetimeEarnedPoints_x100000: 232505000, // 2,325.05 pts
-  qualifyingEarnedPoints_x100000: 182505000, // 1,825.05 qualifying pts (excludes 500-pt referral bonus)
-  todayEarnedPoints_x100000: 7505000, // 75.05 pts
+  availablePoints_x100000: 1485027000, // 14,850.27 pts (supports recharge demo)
+  pendingPoints_x100000: 1000000000, // 10,000 pts
+  redeemedPoints_x100000: 1000000000, // 10,000 pts
+  lifetimeEarnedPoints_x100000: 3485027000, // 34,850.27 pts
+  qualifyingEarnedPoints_x100000: 2985027000,
+  todayEarnedPoints_x100000: 627000, // 6.27 pts
   lastEarnedDate: getDhakaDateString(),
-  rewardedVideosToday: 2,
+  rewardedVideosToday: 1,
   rewardedVideoDate: getDhakaDateString(),
   precisionVersion: 2,
   updatedAt: new Date().toISOString(),
@@ -577,22 +464,23 @@ export const SANDBOX_WALLET: Wallet = {
 
 export const SANDBOX_TRANSACTIONS: WalletTransaction[] = [
   {
-    transactionId: 'TXN-984220',
+    transactionId: 'TXN-984225',
     userId: 'demo_user_dhaka_01',
-    type: 'GAME_REWARD',
-    points_x100000: 10000, // 0.10 pts (4 active minutes * 0.025)
+    type: 'LIVE_TV_REWARD',
+    points_x100000: 100000, // 1.00 pt
     status: 'completed',
-    source: 'games_2048',
-    referenceId: 'gsess_demo_1',
-    idempotencyKey: 'game_gsess_demo_1_4',
-    description: '2048 Classic active gameplay reward (4 verified minutes · +0.10 pts)',
-    descriptionBn: '২০৪৮ ক্লাসিক সক্রিয় গেমপ্লে রিওয়ার্ড (৪ যাচাইকৃত মিনিট · +০.১০ পয়েন্ট)',
+    source: 'live_tv_watch',
+    referenceId: 'tvsess_demo_1',
+    idempotencyKey: 'tv_tvsess_demo_1_1',
+    description: 'Live TV watch reward (+1 pts for 10 active min)',
+    descriptionBn: 'লাইভ টিভি দেখার রিওয়ার্ড (১০ সক্রিয় মিনিটে +১ পয়েন্ট)',
     metadata: {
-      gameId: 'game_2048',
-      minutesAwarded: 4,
+      channelId: 'ch_bd_jamuna',
+      channelName: 'Jamuna TV Live',
+      blocksAwarded: 1,
       dhakaDate: getDhakaDateString(),
     },
-    createdAt: new Date(Date.now() - 45 * 60 * 1000).toISOString(),
+    createdAt: new Date(Date.now() - 35 * 60 * 1000).toISOString(),
   },
   {
     transactionId: 'TXN-984210',
@@ -622,8 +510,8 @@ export const SANDBOX_TRANSACTIONS: WalletTransaction[] = [
     source: 'reward_video_ssv',
     referenceId: 'SSV-DEMO-02',
     idempotencyKey: 'ad_ssv_demo_02',
-    description: 'Verified Reward Video Ad (2 of 5 today · Asia/Dhaka)',
-    descriptionBn: 'যাচাইকৃত রিওয়ার্ড ভিডিও বিজ্ঞাপন (আজ ২/৫টি)',
+    description: 'Verified Reward Video Ad (1 of 5 today · Asia/Dhaka)',
+    descriptionBn: 'যাচাইকৃত রিওয়ার্ড ভিডিও বিজ্ঞাপন (আজ ১/৫টি)',
     metadata: { placementId: 'rewarded_main_01', dhakaDate: getDhakaDateString() },
     createdAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
   },
@@ -631,13 +519,13 @@ export const SANDBOX_TRANSACTIONS: WalletTransaction[] = [
     transactionId: 'TXN-984175',
     userId: 'demo_user_dhaka_01',
     type: 'QUIZ_REWARD',
-    points_x100000: 5000, // 0.05 pts
+    points_x100000: 25000, // 0.25 pts
     status: 'completed',
     source: 'quiz_challenge',
     referenceId: 'q_bd_1',
     idempotencyKey: 'quiz_demo_q_bd_1',
-    description: 'Quiz Challenge verified reward (+0.05 pts)',
-    descriptionBn: 'কুইজ চ্যালেঞ্জ যাচাইকৃত রিওয়ার্ড (+০.০৫ পয়েন্ট)',
+    description: 'Quiz Challenge verified reward (+0.25 pts)',
+    descriptionBn: 'কুইজ চ্যালেঞ্জ যাচাইকৃত রিওয়ার্ড (+০.২৫ পয়েন্ট)',
     metadata: { questionId: 'q_bd_1', categoryId: 'cat_bd_general' },
     createdAt: new Date(Date.now() - 5 * 3600 * 1000).toISOString(),
   },
@@ -645,13 +533,13 @@ export const SANDBOX_TRANSACTIONS: WalletTransaction[] = [
     transactionId: 'TXN-984102',
     userId: 'demo_user_dhaka_01',
     type: 'DAILY_CHECKIN',
-    points_x100000: 1500000, // 15 pts
+    points_x100000: 2000, // 0.02 pts
     status: 'completed',
     source: 'daily_checkin',
     referenceId: `CHK-${getDhakaDateString()}`,
     idempotencyKey: `checkin_${getDhakaDateString()}`,
-    description: 'Daily Check-in (Streak Day 5 · Asia/Dhaka)',
-    descriptionBn: 'দৈনিক চেক-ইন (স্ট্রিক দিন ৫ · এশিয়া/ঢাকা)',
+    description: 'Daily Login Reward (+0.02 pts · Asia/Dhaka)',
+    descriptionBn: 'দৈনিক লগইন রিওয়ার্ড (+০.০২ পয়েন্ট · এশিয়া/ঢাকা)',
     metadata: { streakCount: 5 },
     createdAt: new Date(Date.now() - 26 * 3600 * 1000).toISOString(),
   },
@@ -673,7 +561,7 @@ export const SANDBOX_TRANSACTIONS: WalletTransaction[] = [
     transactionId: 'TXN-983844',
     userId: 'demo_user_dhaka_01',
     type: 'REDEMPTION',
-    points_x100000: -20000000, // -200 pts
+    points_x100000: -1000000000, // -10,000 pts
     status: 'pending',
     source: 'mobile_recharge',
     referenceId: 'RCH-GP-4410',
@@ -691,7 +579,7 @@ export const SANDBOX_CHECKINS: DailyCheckin[] = [
     userId: 'demo_user_dhaka_01',
     dhakaDate: '2026-12-06',
     streakCount: 5,
-    rewardPoints_x100000: 1500000,
+    rewardPoints_x100000: CONFIRMED_REWARDS_X100000.DAILY_LOGIN,
     bonusType: 'daily',
     createdAt: new Date(Date.now() - 26 * 3600 * 1000).toISOString(),
   },
@@ -700,7 +588,7 @@ export const SANDBOX_CHECKINS: DailyCheckin[] = [
     userId: 'demo_user_dhaka_01',
     dhakaDate: '2026-12-05',
     streakCount: 4,
-    rewardPoints_x100000: 1500000,
+    rewardPoints_x100000: CONFIRMED_REWARDS_X100000.DAILY_LOGIN,
     bonusType: 'daily',
     createdAt: new Date(Date.now() - 50 * 3600 * 1000).toISOString(),
   },
@@ -709,7 +597,7 @@ export const SANDBOX_CHECKINS: DailyCheckin[] = [
     userId: 'demo_user_dhaka_01',
     dhakaDate: '2026-12-04',
     streakCount: 3,
-    rewardPoints_x100000: 1500000,
+    rewardPoints_x100000: CONFIRMED_REWARDS_X100000.DAILY_LOGIN,
     bonusType: 'daily',
     createdAt: new Date(Date.now() - 74 * 3600 * 1000).toISOString(),
   },
@@ -763,7 +651,7 @@ export const SANDBOX_SOCIAL_VIDEOS: SocialVideoSubmission[] = [
     creditedViews: 1000,
     remainderViews: 250,
     rewardedMilestones: 2,
-    pointsEarned_x100000: 6000000, // 60 pts
+    pointsEarned_x100000: 6000000,
     providerReference: 'yt_api_1250',
     lastSyncedAt: new Date(Date.now() - 3600 * 1000).toISOString(),
     createdAt: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
@@ -833,7 +721,7 @@ export const SANDBOX_SOCIAL_VIDEOS: SocialVideoSubmission[] = [
     creditedViews: 500,
     remainderViews: 20,
     rewardedMilestones: 1,
-    pointsEarned_x100000: 3000000, // 30 pts
+    pointsEarned_x100000: 3000000,
     providerReference: 'yt_api_520',
     lastSyncedAt: new Date(Date.now() - 20 * 3600 * 1000).toISOString(),
     createdAt: new Date(Date.now() - 24 * 3600 * 1000).toISOString(),
@@ -856,42 +744,6 @@ export const SANDBOX_SOCIAL_VIDEOS: SocialVideoSubmission[] = [
     providerReference: 'yt_api_380',
     lastSyncedAt: new Date(Date.now() - 26 * 3600 * 1000).toISOString(),
     createdAt: new Date(Date.now() - 32 * 3600 * 1000).toISOString(),
-  },
-  {
-    submissionId: 'sub_tt_demo_7',
-    userId: 'member_dhaka_06',
-    platform: 'tiktok',
-    originalUrl: 'https://www.tiktok.com/@tiktok/video/7106594312292453675',
-    videoId: '7106594312292453675',
-    title: 'Quick Study Tips for University Quizzes',
-    creatorName: 'EduSpark BD',
-    verificationMode: 'preview_only',
-    status: 'preview_only',
-    verifiedViews: 0,
-    creditedViews: 0,
-    remainderViews: 0,
-    rewardedMilestones: 0,
-    pointsEarned_x100000: 0,
-    createdAt: new Date(Date.now() - 40 * 3600 * 1000).toISOString(),
-  },
-  {
-    submissionId: 'sub_yt_demo_8',
-    userId: 'member_barishal_07',
-    platform: 'youtube',
-    originalUrl: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ',
-    videoId: 'aqz-KE-bpKQ',
-    title: 'Open Animation Blender Showcase (60fps)',
-    creatorName: 'Blender Studio',
-    verificationMode: 'verified_api',
-    status: 'tracking',
-    verifiedViews: 1500,
-    creditedViews: 1500,
-    remainderViews: 0,
-    rewardedMilestones: 3,
-    pointsEarned_x100000: 9000000, // 90 pts
-    providerReference: 'yt_api_1500',
-    lastSyncedAt: new Date(Date.now() - 46 * 3600 * 1000).toISOString(),
-    createdAt: new Date(Date.now() - 50 * 3600 * 1000).toISOString(),
   },
 ];
 
@@ -926,19 +778,6 @@ export const SANDBOX_AD_RECORDS: AdRewardRecord[] = [
     transactionId: 'TXN-984190',
     createdAt: new Date(Date.now() - 3 * 3600 * 1000).toISOString(),
   },
-  {
-    recordId: 'ad_SSV_DEMO_01',
-    userId: 'demo_user_dhaka_01',
-    provider: 'ssv_network',
-    placementId: 'rewarded_main_01',
-    providerTransactionId: 'SSV-DEMO-01',
-    idempotencyKey: 'ad_ssv_demo_01',
-    dhakaDate: getDhakaDateString(),
-    rewardPoints_x100000: 500000,
-    status: 'verified',
-    transactionId: 'TXN-984188',
-    createdAt: new Date(Date.now() - 4 * 3600 * 1000).toISOString(),
-  },
 ];
 
 export const SANDBOX_RECHARGES: RechargeRequest[] = [
@@ -948,7 +787,7 @@ export const SANDBOX_RECHARGES: RechargeRequest[] = [
     operator: 'Grameenphone',
     phoneNumber: '01712345678',
     amountBdt: 50,
-    pointsRequired_x100000: 20000000,
+    pointsRequired_x100000: 1000000000, // 10,000 pts
     status: 'pending',
     createdAt: new Date(Date.now() - 96 * 3600 * 1000).toISOString(),
   },
@@ -957,8 +796,8 @@ export const SANDBOX_RECHARGES: RechargeRequest[] = [
     userId: 'demo_user_dhaka_01',
     operator: 'Robi',
     phoneNumber: '01819876543',
-    amountBdt: 100,
-    pointsRequired_x100000: 40000000,
+    amountBdt: 50,
+    pointsRequired_x100000: 1000000000, // 10,000 pts
     status: 'completed',
     providerReference: 'MAN-ADMIN-9021',
     adminNote: 'Fulfilled manually via operator top-up portal.',
@@ -967,18 +806,7 @@ export const SANDBOX_RECHARGES: RechargeRequest[] = [
   },
 ];
 
-export const SANDBOX_GIFT_REDEMPTIONS: GiftCardRedemption[] = [
-  {
-    redemptionId: 'GCR-1029',
-    userId: 'demo_user_dhaka_01',
-    giftCardId: 'gc_gplay_5',
-    title: 'Google Play Gift Code ($5)',
-    valueLabel: '$5 USD',
-    pointsRequired_x100000: 240000000,
-    status: 'pending',
-    createdAt: new Date(Date.now() - 12 * 3600 * 1000).toISOString(),
-  },
-];
+export const SANDBOX_WITHDRAWALS: CashWithdrawalRequest[] = [];
 
 export const SANDBOX_QUIZ_ATTEMPTS: QuizAttempt[] = [
   {
@@ -989,7 +817,7 @@ export const SANDBOX_QUIZ_ATTEMPTS: QuizAttempt[] = [
     questionPrompt: 'Which timezone is officially observed across Bangladesh?',
     selectedIndex: 1,
     isCorrect: true,
-    pointsAwarded_x100000: 5000,
+    pointsAwarded_x100000: CONFIRMED_REWARDS_X100000.QUIZ_CORRECT,
     durationMs: 9400,
     createdAt: new Date(Date.now() - 5 * 3600 * 1000).toISOString(),
   },
@@ -997,16 +825,16 @@ export const SANDBOX_QUIZ_ATTEMPTS: QuizAttempt[] = [
 
 export const INITIAL_CAMPAIGNS: RewardCampaign[] = [
   {
-    id: 'camp_games_2048',
-    title: 'Rewardly Games Arcade (0.025 pts / active min, max 500 min/day)',
-    type: 'games',
-    totalBudgetPoints_x100000: 250000000,
-    issuedPoints_x100000: 1250000,
+    id: 'camp_live_tv_watch',
+    title: 'Live TV Watch Rewards (1 pt / 10 active minutes)',
+    type: 'live_tv',
+    totalBudgetPoints_x100000: 500000000,
+    issuedPoints_x100000: 400000,
     active: true,
   },
   {
     id: 'camp_quiz_q4',
-    title: 'Quiz Knowledge Challenge (0.05 pts / answer)',
+    title: 'Quiz Knowledge Challenge (0.25 pts / answer)',
     type: 'quiz',
     totalBudgetPoints_x100000: 2500000000,
     issuedPoints_x100000: 842000000,
@@ -1042,7 +870,7 @@ export const INITIAL_LEADERBOARD: LeaderboardEntry[] = [
   { rank: 1, uid: 'u_rafi', displayName: 'Rafiul Islam', country: 'Dhaka, BD', points_x100000: 542000000, quizzesWon: 141 },
   { rank: 2, uid: 'u_meher', displayName: 'Meher Afroz', country: 'Chattogram, BD', points_x100000: 489050000, quizzesWon: 126 },
   { rank: 3, uid: 'u_sadia', displayName: 'Sadia Rahman', country: 'Sylhet, BD', points_x100000: 391000000, quizzesWon: 103 },
-  { rank: 4, uid: 'demo_user_dhaka_01', displayName: 'Nusrat Jahan', country: 'Dhaka, BD', points_x100000: 232505000, quizzesWon: 64 },
+  { rank: 4, uid: 'demo_user_dhaka_01', displayName: 'Nusrat Jahan', country: 'Dhaka, BD', points_x100000: 3485027000, quizzesWon: 64 },
   { rank: 5, uid: 'u_arif', displayName: 'Arif Hossain', country: 'London, UK', points_x100000: 218025000, quizzesWon: 57 },
 ];
 
@@ -1099,7 +927,7 @@ export const SANDBOX_AUDIT_LOGS: AdminAuditLog[] = [
     adminEmail: 'single_owner_admin',
     action: 'FULFILL_RECHARGE',
     targetPath: 'recharge_requests/RCH-RB-4208',
-    summary: 'Marked Robi 100 BDT recharge completed with reference MAN-ADMIN-9021',
+    summary: 'Marked Robi 50 BDT recharge completed with reference MAN-ADMIN-9021',
     createdAt: new Date(Date.now() - 238 * 3600 * 1000).toISOString(),
   },
 ];

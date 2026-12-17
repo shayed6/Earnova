@@ -49,7 +49,7 @@
       "properties": {
         "transactionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "type": { "type": "string", "enum": ["QUIZ_REWARD", "REWARD_VIDEO", "REFERRAL_REWARD", "SOCIAL_VIDEO_REWARD", "DAILY_CHECKIN", "GAME_REWARD", "REDEMPTION", "ADMIN_ADJUSTMENT"] },
+        "type": { "type": "string", "enum": ["QUIZ_REWARD", "REWARD_VIDEO", "REFERRAL_REWARD", "SOCIAL_VIDEO_REWARD", "DAILY_CHECKIN", "LIVE_TV_REWARD", "GAME_REWARD", "REDEMPTION", "ADMIN_ADJUSTMENT"] },
         "points_x100000": { "type": "integer" },
         "status": { "type": "string", "enum": ["completed", "pending", "reversed", "failed"] },
         "source": { "type": "string", "maxLength": 64 },
@@ -130,7 +130,7 @@
         "dhakaDate": { "type": "string", "maxLength": 16 },
         "streakCount": { "type": "integer" },
         "rewardPoints_x100000": { "type": "integer" },
-        "bonusType": { "type": "string", "enum": ["daily", "weekly", "monthly"] },
+        "bonusType": { "type": "string", "enum": ["daily"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["checkinId", "userId", "dhakaDate", "streakCount", "rewardPoints_x100000", "bonusType", "createdAt"]
@@ -252,36 +252,24 @@
       },
       "required": ["requestId", "userId", "operator", "phoneNumber", "amountBdt", "pointsRequired_x100000", "status", "createdAt"]
     },
-    "GiftCard": {
-      "title": "GiftCard",
-      "description": "Gift card catalog product.",
+    "WithdrawalRequest": {
+      "title": "WithdrawalRequest",
+      "description": "Cash withdrawal request via Admin-enabled payout method (minimum 100,000 points = 500 BDT).",
       "type": "object",
       "properties": {
-        "id": { "type": "string", "maxLength": 64 },
-        "category": { "type": "string", "enum": ["Google Play", "Amazon", "Steam", "Other"] },
-        "title": { "type": "string", "maxLength": 100 },
-        "titleBn": { "type": "string", "maxLength": 100 },
-        "valueLabel": { "type": "string", "maxLength": 32 },
-        "pointsRequired_x100000": { "type": "integer" },
-        "stockCount": { "type": "integer" },
-        "active": { "type": "boolean" }
-      },
-      "required": ["id", "category", "title", "valueLabel", "pointsRequired_x100000", "stockCount", "active"]
-    },
-    "GiftCardRedemption": {
-      "title": "GiftCardRedemption",
-      "description": "Gift card redemption order record.",
-      "type": "object",
-      "properties": {
-        "redemptionId": { "type": "string", "maxLength": 128 },
+        "withdrawalId": { "type": "string", "maxLength": 128 },
         "userId": { "type": "string", "maxLength": 128 },
-        "giftCardId": { "type": "string", "maxLength": 64 },
-        "title": { "type": "string", "maxLength": 100 },
+        "methodId": { "type": "string", "enum": ["bkash", "nagad"] },
+        "methodLabel": { "type": "string", "maxLength": 32 },
+        "accountNumber": { "type": "string", "maxLength": 14 },
         "pointsRequired_x100000": { "type": "integer" },
-        "status": { "type": "string", "enum": ["pending", "fulfilled", "rejected"] },
+        "grossBdt": { "type": "number" },
+        "feeBdt": { "type": "number" },
+        "netBdt": { "type": "number" },
+        "status": { "type": "string", "enum": ["pending", "processing", "completed", "rejected"] },
         "createdAt": { "type": "string", "format": "date-time" }
       },
-      "required": ["redemptionId", "userId", "giftCardId", "title", "pointsRequired_x100000", "status", "createdAt"]
+      "required": ["withdrawalId", "userId", "methodId", "methodLabel", "accountNumber", "pointsRequired_x100000", "grossBdt", "feeBdt", "netBdt", "status", "createdAt"]
     },
     "RewardCampaign": {
       "title": "RewardCampaign",
@@ -296,101 +284,6 @@
         "active": { "type": "boolean" }
       },
       "required": ["id", "title", "type", "totalBudgetPoints_x100000", "issuedPoints_x100000", "active"]
-    },
-    "GameCatalog": {
-      "title": "GameCatalog",
-      "description": "Playable and upcoming games displayed in Rewardly Games Arcade.",
-      "type": "object",
-      "properties": {
-        "id": { "type": "string", "maxLength": 64 },
-        "slug": { "type": "string", "maxLength": 64 },
-        "title": { "type": "string", "maxLength": 80 },
-        "titleBn": { "type": "string", "maxLength": 80 },
-        "category": { "type": "string", "maxLength": 48 },
-        "status": { "type": "string", "enum": ["playable", "coming_soon"] },
-        "active": { "type": "boolean" },
-        "sortOrder": { "type": "integer" }
-      },
-      "required": ["id", "slug", "title", "category", "status", "active", "sortOrder"]
-    },
-    "GameSettings": {
-      "title": "GameSettings",
-      "description": "Admin-configurable Games module economy (0.025 pts/min, 500 min/day) and Games advertisement toggles.",
-      "type": "object",
-      "properties": {
-        "rewardEnabled": { "type": "boolean" },
-        "rewardPerActiveMinute_x100000": { "type": "integer" },
-        "dailyActiveLimitMinutes": { "type": "integer" },
-        "dailyActiveLimitSeconds": { "type": "integer" },
-        "dailyMaxPoints_x100000": { "type": "integer" },
-        "advertisementEnabled": { "type": "boolean" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["rewardEnabled", "rewardPerActiveMinute_x100000", "dailyActiveLimitMinutes", "dailyMaxPoints_x100000", "advertisementEnabled"]
-    },
-    "GameSession": {
-      "title": "GameSession",
-      "description": "Server-validated active gameplay session with monotonic sequence & idle checks.",
-      "type": "object",
-      "properties": {
-        "sessionId": { "type": "string", "maxLength": 128 },
-        "userId": { "type": "string", "maxLength": 128 },
-        "gameId": { "type": "string", "maxLength": 64 },
-        "status": { "type": "string", "enum": ["active", "paused", "ended"] },
-        "dhakaDate": { "type": "string", "maxLength": 16 },
-        "verifiedActiveSeconds": { "type": "integer" },
-        "awardedMinutes": { "type": "integer" },
-        "awardedPoints_x100000": { "type": "integer" },
-        "startedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["sessionId", "userId", "gameId", "status", "dhakaDate", "verifiedActiveSeconds", "awardedMinutes", "awardedPoints_x100000", "startedAt"]
-    },
-    "GameRewardLedger": {
-      "title": "GameRewardLedger",
-      "description": "Immutable per-minute game reward credit entry.",
-      "type": "object",
-      "properties": {
-        "ledgerId": { "type": "string", "maxLength": 128 },
-        "userId": { "type": "string", "maxLength": 128 },
-        "gameId": { "type": "string", "maxLength": 64 },
-        "sessionId": { "type": "string", "maxLength": 128 },
-        "dhakaDate": { "type": "string", "maxLength": 16 },
-        "minutesAwarded": { "type": "integer" },
-        "pointsAwarded_x100000": { "type": "integer" },
-        "transactionId": { "type": "string", "maxLength": 128 },
-        "createdAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["ledgerId", "userId", "gameId", "sessionId", "dhakaDate", "minutesAwarded", "pointsAwarded_x100000", "transactionId", "createdAt"]
-    },
-    "GameUserProgress": {
-      "title": "GameUserProgress",
-      "description": "Per-user Asia/Dhaka daily game playtime cap & carryover active seconds state.",
-      "type": "object",
-      "properties": {
-        "uid": { "type": "string", "maxLength": 128 },
-        "dhakaDate": { "type": "string", "maxLength": 16 },
-        "activeSecondsToday": { "type": "integer" },
-        "minutesAwardedToday": { "type": "integer" },
-        "pointsAwardedToday_x100000": { "type": "integer" },
-        "remainderSeconds": { "type": "integer" },
-        "dailyCapReached": { "type": "boolean" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["uid", "dhakaDate", "activeSecondsToday", "minutesAwardedToday", "pointsAwardedToday_x100000", "remainderSeconds", "dailyCapReached", "updatedAt"]
-    },
-    "GamePuzzleProgress": {
-      "title": "GamePuzzleProgress",
-      "description": "Server-validated level progression and star ratings for Bus Stand: Short Puzzle (isolated from wallet points).",
-      "type": "object",
-      "properties": {
-        "progressId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "userId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "gameId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
-        "unlockedLevel": { "type": "integer" },
-        "completedLevels": { "type": "object" },
-        "updatedAt": { "type": "string", "format": "date-time" }
-      },
-      "required": ["progressId", "userId", "gameId", "unlockedLevel", "completedLevels", "updatedAt"]
     },
     "AppSettings": {
       "title": "AppSettings",
@@ -531,7 +424,7 @@
       "description": "Configurable non-intrusive ad placement for Rewardly Live TV.",
       "type": "object",
       "properties": {
-        "placementId": { "type": "string", "enum": ["LIVE_TV_RIGHT_SIDEBAR", "LIVE_TV_BELOW_PLAYER", "LIVE_TV_BELOW_CHANNEL_LIST", "LIVE_TV_MOBILE_BELOW_PLAYER", "LIVE_TV_CATEGORY_PAGE"] },
+        "placementId": { "type": "string", "enum": ["LIVE_TV_RIGHT_SIDEBAR", "LIVE_TV_BELOW_PLAYER", "LIVE_TV_BELOW_CHANNEL_LIST", "LIVE_TV_MOBILE_BELOW_PLAYER", "LIVE_TV_CATEGORY_PAGE", "LIVE_TV_CHANNEL_GRID"] },
         "provider": { "type": "string", "enum": ["adsterra", "unconfigured"] },
         "configuration": { "type": "object" },
         "width": { "type": "integer" },
@@ -544,7 +437,7 @@
     },
     "TvPlaybackEvent": {
       "title": "TvPlaybackEvent",
-      "description": "Non-rewarded Live TV playback and error telemetry event.",
+      "description": "Live TV playback and error telemetry event.",
       "type": "object",
       "properties": {
         "eventId": { "type": "string", "maxLength": 128 },
@@ -558,7 +451,7 @@
     },
     "TvSettings": {
       "title": "TvSettings",
-      "description": "Global Rewardly Live TV availability and category settings.",
+      "description": "Global Rewardly Live TV availability, watch reward config, and category settings.",
       "type": "object",
       "properties": {
         "enabled": { "type": "boolean" },
@@ -566,9 +459,60 @@
         "defaultCategory": { "type": "string", "maxLength": 64 },
         "enabledCategories": { "type": "array" },
         "featuredChannelIds": { "type": "array" },
+        "rewardEnabled": { "type": "boolean" },
+        "rewardPointsPerBlock_x100000": { "type": "integer" },
+        "eligibleSecondsPerBlock": { "type": "integer" },
+        "dailyActiveLimitMinutes": { "type": "integer" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["enabled", "maintenanceMode", "defaultCategory", "enabledCategories", "featuredChannelIds", "updatedAt"]
+    },
+    "TvViewingSession": {
+      "title": "TvViewingSession",
+      "description": "Server-validated active Live TV watch session for registered viewers.",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "channelId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "ended"] },
+        "dhakaDate": { "type": "string", "maxLength": 16 },
+        "eligibleSeconds": { "type": "integer" },
+        "pointsEarned_x100000": { "type": "integer" },
+        "startedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["sessionId", "userId", "channelId", "status", "dhakaDate", "eligibleSeconds", "pointsEarned_x100000", "startedAt"]
+    },
+    "TvRewardLedger": {
+      "title": "TvRewardLedger",
+      "description": "Immutable Live TV watch reward credit record (1 pt per 10 active minutes).",
+      "type": "object",
+      "properties": {
+        "ledgerId": { "type": "string", "maxLength": 128 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "sessionId": { "type": "string", "maxLength": 128 },
+        "channelId": { "type": "string", "maxLength": 128 },
+        "blocksAwarded": { "type": "integer" },
+        "pointsAwarded_x100000": { "type": "integer" },
+        "dhakaDate": { "type": "string", "maxLength": 16 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ledgerId", "userId", "sessionId", "channelId", "blocksAwarded", "pointsAwarded_x100000", "dhakaDate", "createdAt"]
+    },
+    "TvUserProgress": {
+      "title": "TvUserProgress",
+      "description": "Per-user Asia/Dhaka daily Live TV active watch cap & remainder carry-over.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "dhakaDate": { "type": "string", "maxLength": 16 },
+        "activeSecondsToday": { "type": "integer" },
+        "blocksAwardedToday": { "type": "integer" },
+        "pointsAwardedToday_x100000": { "type": "integer" },
+        "remainderSeconds": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "dhakaDate", "activeSecondsToday", "blocksAwardedToday", "pointsAwardedToday_x100000", "remainderSeconds", "updatedAt"]
     }
   },
   "firestore": {
@@ -586,25 +530,21 @@
     "/social_reward_records/{rewardId}": { "schema": { "$ref": "#/entities/SocialRewardRecord" }, "description": "Social view milestone payout records." },
     "/ad_reward_records/{recordId}": { "schema": { "$ref": "#/entities/AdRewardRecord" }, "description": "Server-verified rewarded video ad records." },
     "/recharge_requests/{requestId}": { "schema": { "$ref": "#/entities/RechargeRequest" }, "description": "Mobile recharge redemption requests." },
-    "/gift_cards/{giftCardId}": { "schema": { "$ref": "#/entities/GiftCard" }, "description": "Gift card store catalog." },
-    "/gift_card_redemptions/{redemptionId}": { "schema": { "$ref": "#/entities/GiftCardRedemption" }, "description": "Gift card redemption orders." },
+    "/withdrawal_requests/{withdrawalId}": { "schema": { "$ref": "#/entities/WithdrawalRequest" }, "description": "Cash withdrawal requests." },
     "/reward_campaigns/{campaignId}": { "schema": { "$ref": "#/entities/RewardCampaign" }, "description": "Budget-capped reward campaigns." },
-    "/games/{gameId}": { "schema": { "$ref": "#/entities/GameCatalog" }, "description": "Games library catalog items readable by guests and registered users." },
-    "/game_settings/{settingId}": { "schema": { "$ref": "#/entities/GameSettings" }, "description": "Global Games reward and ad configuration." },
-    "/game_sessions/{sessionId}": { "schema": { "$ref": "#/entities/GameSession" }, "description": "Server-validated active gameplay sessions." },
-    "/game_reward_ledger/{ledgerId}": { "schema": { "$ref": "#/entities/GameRewardLedger" }, "description": "Immutable Games reward ledger entries." },
-    "/game_user_progress/{uid}": { "schema": { "$ref": "#/entities/GameUserProgress" }, "description": "User daily game minutes and carryover seconds." },
-    "/game_puzzle_progress/{progressId}": { "schema": { "$ref": "#/entities/GamePuzzleProgress" }, "description": "Server-validated level unlocks and star completions for Bus Stand: Short Puzzle." },
     "/video_campaigns/{campaignId}": { "schema": { "$ref": "#/entities/VideoCampaign" }, "description": "Publicly browsable video campaigns for guests and registered users." },
     "/app_settings/{settingId}": { "schema": { "$ref": "#/entities/AppSettings" }, "description": "Admin-configurable economy and provider settings." },
-    "/admin_users/{uid}": { "schema": { "$ref": "#/entities/AdminUser" }, "description": "Admin role registry." },
+    "/admin_users/{uid}": { "schema": { "$ref": "#/entities/AdminUser" }, "description": "Deprecated registry permanently disabled." },
     "/fraud_alerts/{alertId}": { "schema": { "$ref": "#/entities/FraudAlert" }, "description": "Admin fraud monitoring alerts." },
     "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "User and system notifications." },
     "/leaderboards/{periodId}": { "schema": { "$ref": "#/entities/Leaderboard" }, "description": "Aggregated leaderboard rankings." },
     "/tvChannels/{channelId}": { "schema": { "$ref": "#/entities/TvChannel" }, "description": "Authorized, verified Live TV channels." },
     "/tvCategories/{categoryId}": { "schema": { "$ref": "#/entities/TvCategory" }, "description": "Live TV channel categories." },
     "/tvAdvertisements/{placementId}": { "schema": { "$ref": "#/entities/TvAdvertisement" }, "description": "Live TV advertisement placement configurations." },
-    "/tvPlaybackEvents/{eventId}": { "schema": { "$ref": "#/entities/TvPlaybackEvent" }, "description": "Non-rewarded Live TV playback & error telemetry events." },
-    "/tvSettings/{settingId}": { "schema": { "$ref": "#/entities/TvSettings" }, "description": "Global Live TV module toggles and maintenance settings." }
+    "/tvPlaybackEvents/{eventId}": { "schema": { "$ref": "#/entities/TvPlaybackEvent" }, "description": "Live TV playback & error telemetry events." },
+    "/tvSettings/{settingId}": { "schema": { "$ref": "#/entities/TvSettings" }, "description": "Global Live TV module toggles and watch reward settings." },
+    "/tvViewingSessions/{sessionId}": { "schema": { "$ref": "#/entities/TvViewingSession" }, "description": "Active and completed Live TV viewing sessions." },
+    "/tvRewardLedger/{ledgerId}": { "schema": { "$ref": "#/entities/TvRewardLedger" }, "description": "Immutable Live TV watch reward credits." },
+    "/tvUserProgress/{uid}": { "schema": { "$ref": "#/entities/TvUserProgress" }, "description": "User daily Live TV active watch cap & carry-over state." }
   }
 }

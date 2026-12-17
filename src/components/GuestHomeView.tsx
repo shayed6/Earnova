@@ -2,17 +2,19 @@ import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
-  Gamepad2,
+  CalendarCheck2,
   HelpCircle,
   Play,
   PlaySquare,
-  ShieldCheck,
+  Smartphone,
   Trophy,
+  Tv,
+  Users,
+  Wallet,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
 import { useRewards } from '../context/RewardsContext';
-import { HERO_CRYSTAL_URL } from '../data/mockSandbox';
-import { formatPointsX100000 } from '../utils/points';
+import { formatBdtAmount, formatPointsX100000, resolveEffectiveBdtPer100Pts } from '../utils/points';
 
 export const GuestHomeView: React.FC = () => {
   const { language, t } = useLanguage();
@@ -22,77 +24,133 @@ export const GuestHomeView: React.FC = () => {
     challenges,
     publicVideos,
     leaderboard,
-    openAuthModal,
+    settings,
   } = useRewards();
+
+  const effectiveRate = resolveEffectiveBdtPer100Pts(settings.conversionRateBdtPer100Pts);
+
+  const platformGridCards = [
+    {
+      to: '/quiz',
+      icon: HelpCircle,
+      title: t.nav.quiz,
+      metric: `+${formatPointsX100000(settings.quizPointsPerCorrect_x100000)} ${t.common.pts} / correct`,
+      detail: language === 'bn'
+        ? `দৈনিক সর্বোচ্চ ${settings.dailyQuizLimit}টি প্রশ্ন · ভুল উত্তরে ০ পয়েন্ট`
+        : `Up to ${settings.dailyQuizLimit} questions/day · 0 pts wrong`,
+    },
+    {
+      to: '/live-tv',
+      icon: Tv,
+      title: t.nav.liveTv,
+      metric: `1 ${t.common.pts} / 10 active min`,
+      detail: language === 'bn'
+        ? 'Bangladesh TV, International TV ও Sports TV লাইভ'
+        : 'Bangladesh TV, International TV & Sports TV streams',
+    },
+    {
+      to: '/checkin',
+      icon: CalendarCheck2,
+      title: t.nav.checkin,
+      metric: `+${formatPointsX100000(settings.checkinDailyPoints_x100000)} ${t.common.pts} / day`,
+      detail: language === 'bn'
+        ? 'প্রতিদিন Asia/Dhaka সময়ে একবার লগইন পুরস্কার'
+        : 'Flat daily login reward once per Asia/Dhaka day',
+    },
+    {
+      to: '/rewards',
+      icon: Smartphone,
+      title: t.redeem.mobileRechargeTab,
+      metric: `Min ${formatPointsX100000(settings.minRechargePoints_x100000)} ${t.common.pts}`,
+      detail: language === 'bn'
+        ? '১০০ পয়েন্ট = ৳০.৫০ · সর্বনিম্ন ৳৫০.০০ মোবাইল রিচার্জ'
+        : `100 pts = ${formatBdtAmount(effectiveRate, true)} · Minimum ৳50.00 BD Recharge`,
+    },
+    {
+      to: '/rewards',
+      icon: Wallet,
+      title: t.redeem.cashWithdrawalTab,
+      metric: `Min ${formatPointsX100000(settings.minWithdrawalPoints_x100000)} ${t.common.pts}`,
+      detail: language === 'bn'
+        ? 'সর্বনিম্ন ৳৫০০.০০ ক্যাশ উত্তোলন (অ্যাডমিন অনুমোদিত)'
+        : 'Minimum ৳500.00 payout via Admin-configured bKash / Nagad',
+    },
+    {
+      to: '/social-video',
+      icon: PlaySquare,
+      title: t.nav.socialVideo,
+      metric: `+${formatPointsX100000(settings.socialPointsPer500Views_x100000)} ${t.common.pts} / 500 views`,
+      detail: language === 'bn'
+        ? 'যাচাইকৃত ইউটিউব ভিউ মাইলফলকে রিওয়ার্ড'
+        : 'Verified view milestones with cumulative carryover',
+    },
+    {
+      to: '/referrals',
+      icon: Users,
+      title: t.nav.referrals,
+      metric: `+${formatPointsX100000(settings.referralRewardPoints_x100000)} ${t.common.pts}`,
+      detail: language === 'bn'
+        ? `বন্ধু ${formatPointsX100000(settings.referralQualificationThreshold_x100000)} পয়েন্ট অর্জন করলে বোনাস`
+        : `Unlocks at ${formatPointsX100000(settings.referralQualificationThreshold_x100000)} qualifying pts`,
+    },
+    {
+      to: '/watch-ads',
+      icon: Play,
+      title: t.nav.watchAds,
+      metric: `+${formatPointsX100000(settings.adPointsPerCompletion_x100000)} ${t.common.pts} / ad`,
+      detail: language === 'bn'
+        ? `SSV অ্যাড নেটওয়ার্ক · দৈনিক সর্বোচ্চ ${settings.dailyAdLimit}টি ভিডিও`
+        : `Server-verified SSV ads · Max ${settings.dailyAdLimit} videos/day`,
+    },
+  ];
 
   return (
     <div className="space-y-8">
-      {/* Hero Banner (Crystal White + Deep Blue) */}
-      <section className="glossy-navy-card rounded-3xl p-6 md:p-10 text-white grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch overflow-hidden">
-        <div className="lg:col-span-7 flex flex-col justify-between space-y-6">
+      {/* Rewardly Feature Grid View */}
+      <section>
+        <div className="flex flex-wrap items-end justify-between gap-2 mb-4">
           <div>
-            <p className="text-xs font-semibold text-[#EAF1FC]/85 mb-2">
-              {t.brandName} · {t.tagline}
-            </p>
-            <h2 className="text-3xl md:text-4xl font-bold tracking-tight leading-tight mb-4 [text-wrap:balance]">
-              {t.guestHome.heroTitle}
-            </h2>
-            <p className="text-sm md:text-base text-white/80 leading-relaxed max-w-2xl">
-              {t.guestHome.heroSubtitle}
+            <h3 className="text-lg font-bold text-[#0B1F45]">
+              {language === 'bn' ? 'রিওয়ার্ডলি মডিউল ও আয়ের হার' : 'Explore Modules & Verified Rates'}
+            </h3>
+            <p className="text-xs text-[#0B1F45]/60">
+              100 {t.common.pts} = {formatBdtAmount(effectiveRate, true)} · 1 {t.common.pts} = ৳{(effectiveRate / 100).toFixed(3)}
             </p>
           </div>
-
-          <div className="flex flex-wrap items-center gap-3 pt-2">
-            <button
-              type="button"
-              onClick={() => navigate('/quiz')}
-              className="min-h-[46px] px-6 py-2.5 rounded-xl bg-white text-[#0B1F45] hover:bg-[#EAF1FC] text-sm font-bold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
-            >
-              <Play className="w-4 h-4 fill-[#0B1F45]" />
-              {t.guestHome.playAsGuest}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => navigate('/games')}
-              className="min-h-[46px] px-5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
-            >
-              <Gamepad2 className="w-4 h-4" />
-              {t.nav.games}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openAuthModal('login', '/dashboard')}
-              className="min-h-[46px] px-5 py-2.5 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
-            >
-              {t.guestHome.loginBtn}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => openAuthModal('register', '/dashboard')}
-              className="min-h-[46px] px-5 py-2.5 rounded-xl bg-[#2878F0] hover:bg-[#1e68db] text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
-            >
-              {t.guestHome.signUpBtn}
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
+          <Link to="/rewards" className="text-xs font-semibold text-[#2878F0] hover:underline inline-flex items-center gap-1">
+            {t.nav.rewards}
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
         </div>
 
-        <div className="lg:col-span-5 relative rounded-2xl overflow-hidden border border-white/15 bg-white/5 min-h-[220px]">
-          <img
-            src={HERO_CRYSTAL_URL}
-            alt="Rewardly crystal emblem"
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0B1F45]/85 via-[#0B1F45]/25 to-transparent flex items-end p-5">
-            <div className="flex items-center gap-2 text-xs font-medium text-white/95">
-              <ShieldCheck className="w-4 h-4 text-[#16A36A] shrink-0" />
-              <span>Play free quizzes or watch public videos right away. Zero login required to explore.</span>
-            </div>
-          </div>
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+          {platformGridCards.map((item) => {
+            const Icon = item.icon;
+            return (
+              <Link
+                key={`${item.to}-${item.title}`}
+                to={item.to}
+                className="glass-surface rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3 hover:border-[#2878F0]/40 hover:shadow-md transition-all group"
+              >
+                <div className="space-y-2.5">
+                  <div className="w-10 h-10 rounded-xl bg-[#EAF1FC] text-[#174EA6] group-hover:bg-[#2878F0] group-hover:text-white flex items-center justify-center transition-colors">
+                    <Icon className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-bold text-[#0B1F45]">{item.title}</h4>
+                    <div className="text-xs font-mono font-bold text-[#174EA6] tabular-nums mt-0.5">
+                      {item.metric}
+                    </div>
+                  </div>
+                  <p className="text-xs text-[#0B1F45]/65 leading-relaxed line-clamp-2">{item.detail}</p>
+                </div>
+                <div className="inline-flex items-center gap-1 text-xs font-semibold text-[#2878F0]">
+                  <span>Open</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </div>
+              </Link>
+            );
+          })}
         </div>
       </section>
 
@@ -142,7 +200,7 @@ export const GuestHomeView: React.FC = () => {
           </Link>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
           {categories.filter((c) => c.active).map((cat) => {
             const count = challenges.filter((q) => q.active && q.categoryId === cat.id).length;
             return (
@@ -150,7 +208,7 @@ export const GuestHomeView: React.FC = () => {
                 key={cat.id}
                 type="button"
                 onClick={() => navigate(`/quiz?category=${encodeURIComponent(cat.id)}`)}
-                className="glass-surface rounded-2xl p-5 text-left hover:border-[#2878F0]/40 hover:shadow-md transition-all group"
+                className="glass-surface rounded-2xl p-4 sm:p-5 text-left hover:border-[#2878F0]/40 hover:shadow-md transition-all group"
               >
                 <div className="flex items-center justify-between mb-3">
                   <div className="w-10 h-10 rounded-xl bg-[#EAF1FC] text-[#174EA6] group-hover:bg-[#2878F0] group-hover:text-white flex items-center justify-center transition-colors">
@@ -207,7 +265,6 @@ export const GuestHomeView: React.FC = () => {
           ))}
         </div>
       </section>
-
     </div>
   );
 };

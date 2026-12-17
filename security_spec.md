@@ -6,7 +6,7 @@
 3. **Quiz Answer Secrecy**: Correct answer indices live exclusively in `quiz_questions/{questionId}` (server/admin only), separated from client-readable `quiz_challenges/{questionId}`.
 4. **Zero Client-Side View/Reward Inflation**: Clients submitting a `social_video_submissions` record initialize `verifiedViews: 0`, `creditedViews: 0`, `remainderViews: 0`, `pointsEarned: 0`, and `status: "preview_only"`. Only server-side official API adapters update verified views.
 5. **PII Isolation**: User documents (`users/{uid}`), wallets, transactions, and recharge phone numbers are strictly restricted to the owning `uid` or the verified single-owner Admin.
-6. **Redemption Integrity**: Users cannot approve or mark their own `recharge_requests` or `gift_card_redemptions` as `completed` / `fulfilled`.
+6. **Redemption & Withdrawal Integrity**: Users cannot approve or mark their own `recharge_requests` or `withdrawal_requests` as `processing` / `completed` / `rejected`. Mobile Recharge enforces minimum `10,000 points` (`BDT 50.00`), Cash Withdrawal enforces minimum `100,000 points` (`BDT 500.00`), and rejected requests atomically restore pending points **once** via idempotency keys.
 
 ## 2. Adversarial Payloads Blocked
 1. **Self-Elevation on Signup**: `POST /users/{uid}` with `role: "admin"` -> **REJECTED** (`data.role == 'user'`).
@@ -18,8 +18,9 @@
 7. **Self-Referral Forgery**: `POST /referrals/{id}` with `referrerUid == referredUid` -> **REJECTED** (`allow create: if isAdmin()`).
 8. **Fake Social View Credit**: `POST /social_video_submissions/{id}` with `verifiedViews: 5000` -> **REJECTED** (`verifiedViews == 0`).
 9. **Unauthorized Social View Update**: `PATCH /social_video_submissions/{id}` updating `verifiedViews` -> **REJECTED** (`allow update: if isAdmin()`).
-10. **Self-Approved Recharge**: `PATCH /recharge_requests/{id}` setting `status: "completed"` -> **REJECTED** (`allow update: if isAdmin()`).
+10. **Self-Approved Recharge or Cash Withdrawal**: `PATCH /recharge_requests/{id}` or `PATCH /withdrawal_requests/{id}` setting `status: "completed"` -> **REJECTED** (`allow update: if isAdmin()`).
 11. **PII Blanket Scraping**: `LIST /users` by non-admin user -> **REJECTED** (`allow list: if isAdmin()`).
 12. **Unverified Admin Email Spoof**: Request with unverified email claim (`email_verified == false`) -> **REJECTED** (`403` + `admin_audit_logs` entry).
 13. **Legacy `admin_users` Injection**: Forging `admin_users/{uid}` -> **REJECTED** (`allow read, write: if false` in Firestore rules and ignored in Workers).
-14. **Client-Side Game Timer / Ledger Forgery**: `POST /game_reward_ledger/{id}` or `PATCH /game_user_progress/{uid}` from client -> **REJECTED** (`allow write: if isAdmin()`). All active game minutes and `0.025` pt/min payouts are computed server-side by Cloudflare Workers.
+14. **Client-Side Live TV Watch Timer / Ledger Forgery**: `POST /tvRewardLedger/{id}` or `PATCH /tvUserProgress/{uid}` from client -> **REJECTED** (`allow write: if isAdmin()`). All active Live TV watch intervals and `1 point per 10 active minutes` payouts are server-enforced by Cloudflare Workers with explicit Admin daily limits.
+15. **Deprecated Games & Gift Cards Write Lock**: Active writes to deprecated `games`, `game_settings`, and `gift_cards` collections are permanently blocked (`allow create, update, delete: if false`) while preserving historical ledger records read-only for audit integrity.

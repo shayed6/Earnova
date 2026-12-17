@@ -1,4 +1,5 @@
-import { FirestoreStore } from '../repositories/firestoreRest';
+import { AtomicWrite, FirestoreStore } from '../repositories/firestoreRest';
+import { applyAtomicWalletLedger, formatX100000, getDhakaDate } from './rewardEngine';
 
 export type TvCategoryName =
   | 'Bangladesh TV'
@@ -31,7 +32,12 @@ export type TvAdPlacementId =
   | 'LIVE_TV_BELOW_PLAYER'
   | 'LIVE_TV_BELOW_CHANNEL_LIST'
   | 'LIVE_TV_MOBILE_BELOW_PLAYER'
-  | 'LIVE_TV_CATEGORY_PAGE';
+  | 'LIVE_TV_CATEGORY_PAGE'
+  | 'LIVE_TV_CHANNEL_GRID';
+
+export const LIVE_TV_REWARD_PER_BLOCK_X100000 = 100_000; // 1.00 point
+export const LIVE_TV_SECONDS_PER_BLOCK = 600; // 10 minutes
+export const LIVE_TV_MAX_HEARTBEAT_DELTA_SEC = 30;
 
 export const LIVE_TV_CATEGORIES: Array<{
   id: string;
@@ -137,6 +143,17 @@ export const DEFAULT_TV_AD_PLACEMENTS: Array<{
     displayPriority: 5,
     tvSafeNonIntrusive: true,
   },
+  {
+    placementId: 'LIVE_TV_CHANNEL_GRID',
+    label: 'Channel Grid Banner',
+    provider: 'unconfigured',
+    configuration: null,
+    width: 728,
+    height: 90,
+    isEnabled: false,
+    displayPriority: 6,
+    tvSafeNonIntrusive: true,
+  },
 ];
 
 export const DEFAULT_TV_SETTINGS = {
@@ -146,6 +163,10 @@ export const DEFAULT_TV_SETTINGS = {
   defaultCategory: 'all',
   enabledCategories: LIVE_TV_CATEGORIES.map((c) => c.name),
   featuredChannelIds: [] as string[],
+  rewardEnabled: true,
+  rewardPointsPerBlock_x100000: LIVE_TV_REWARD_PER_BLOCK_X100000,
+  eligibleSecondsPerBlock: LIVE_TV_SECONDS_PER_BLOCK,
+  dailyActiveLimitMinutes: 0, // Must be explicitly configured (> 0) by Admin before TV watch rewards credit
 };
 
 // Short-lived per-store public read cache (avoids Firestore Spark read spikes; invalidated on admin writes)
@@ -400,6 +421,16 @@ export async function getTvSettings(db: FirestoreStore): Promise<Record<string, 
     featuredChannelIds: Array.isArray(doc.featuredChannelIds)
       ? doc.featuredChannelIds.map((id) => String(id))
       : [],
+    rewardEnabled: typeof doc.rewardEnabled === 'boolean' ? doc.rewardEnabled : DEFAULT_TV_SETTINGS.rewardEnabled,
+    rewardPointsPerBlock_x100000: Number.isInteger(Number(doc.rewardPointsPerBlock_x100000)) && Number(doc.rewardPointsPerBlock_x100000) > 0
+      ? Number(doc.rewardPointsPerBlock_x100000)
+      : LIVE_TV_REWARD_PER_BLOCK_X100000,
+    eligibleSecondsPerBlock: Number.isInteger(Number(doc.eligibleSecondsPerBlock)) && Number(doc.eligibleSecondsPerBlock) >= 60
+      ? Number(doc.eligibleSecondsPerBlock)
+      : LIVE_TV_SECONDS_PER_BLOCK,
+    dailyActiveLimitMinutes: Number.isInteger(Number(doc.dailyActiveLimitMinutes)) && Number(doc.dailyActiveLimitMinutes) >= 0
+      ? Number(doc.dailyActiveLimitMinutes)
+      : 0,
     updatedAt: String(doc.updatedAt || new Date().toISOString()),
   };
 }
@@ -475,14 +506,14 @@ export async function getPublicLiveTvBundle(db: FirestoreStore): Promise<{
     Array.isArray(settings.featuredChannelIds) ? settings.featuredChannelIds.map((id) => String(id)) : []
   );
 
-  const verifiedPublicChannels = rawChannels
+  const verifiedPublicChannels: Array<Record<string, unknown>> = rawChannels
     .filter(
       (ch) =>
         ch.isActive === true &&
         ch.permissionStatus === 'verified' &&
         (activeCatNames.size === 0 || activeCatNames.has(String(ch.category)))
     )
-    .map((ch) => ({
+    .map((ch): Record<string, unknown> => ({
       ...toPublicTvChannel(ch),
       isFeatured: Boolean(ch.isFeatured) || featuredIds.has(String(ch.id)),
     }))
@@ -785,6 +816,21 @@ export async function updateTvGlobalSettings(
     ? payload.enabledCategories.map((c) => String(c)).filter((c) => VALID_TV_CATEGORIES.has(c))
     : (current.enabledCategories as string[]);
 
+  const dailyActiveLimitMinutes =
+    payload.dailyActiveLimitMinutes !== undefined
+      ? Math.max(0, Math.min(1440, Math.trunc(Number(payload.dailyActiveLimitMinutes))))
+      : Number(current.dailyActiveLimitMinutes ?? 0);
+
+  const rewardPointsPerBlock_x100000 =
+    payload.rewardPointsPerBlock_x100000 !== undefined
+      ? Math.max(1000, Math.min(100_000_000, Math.trunc(Number(payload.rewardPointsPerBlock_x100000))))
+      : Number(current.rewardPointsPerBlock_x100000 ?? LIVE_TV_REWARD_PER_BLOCK_X100000);
+
+  const eligibleSecondsPerBlock =
+    payload.eligibleSecondsPerBlock !== undefined
+      ? Math.max(60, Math.min(3600, Math.trunc(Number(payload.eligibleSecondsPerBlock))))
+      : Number(current.eligibleSecondsPerBlock ?? LIVE_TV_SECONDS_PER_BLOCK);
+
   const next = {
     enabled: typeof payload.enabled === 'boolean' ? payload.enabled : Boolean(current.enabled),
     maintenanceMode:
@@ -795,6 +841,11 @@ export async function updateTvGlobalSettings(
     featuredChannelIds: Array.isArray(payload.featuredChannelIds)
       ? payload.featuredChannelIds.map((id) => String(id).trim()).filter(Boolean).slice(0, 50)
       : (current.featuredChannelIds as string[]),
+    rewardEnabled:
+      typeof payload.rewardEnabled === 'boolean' ? payload.rewardEnabled : Boolean(current.rewardEnabled ?? true),
+    rewardPointsPerBlock_x100000,
+    eligibleSecondsPerBlock,
+    dailyActiveLimitMinutes,
     updatedAt: nowIso,
   };
 
@@ -869,14 +920,19 @@ export async function getAdminTvOverview(db: FirestoreStore): Promise<{
     adPlacementViews: Record<string, number>;
   };
   recentEvents: Array<Record<string, unknown>>;
+  recentSessions: Array<Record<string, unknown>>;
+  recentRewardLedger: Array<Record<string, unknown>>;
 }> {
-  const [channels, categories, advertisements, settings, recentEvents] = await Promise.all([
-    db.listCollection('tvChannels', 150),
-    getTvCategories(db),
-    getTvAdvertisements(db),
-    getTvSettings(db),
-    db.queryPaginatedDesc('tvPlaybackEvents', 'timestamp', 250),
-  ]);
+  const [channels, categories, advertisements, settings, recentEvents, recentSessions, recentRewardLedger] =
+    await Promise.all([
+      db.listCollection('tvChannels', 150),
+      getTvCategories(db),
+      getTvAdvertisements(db),
+      getTvSettings(db),
+      db.queryPaginatedDesc('tvPlaybackEvents', 'timestamp', 250),
+      db.queryPaginatedDesc('tvViewingSessions', 'startedAt', 50),
+      db.queryPaginatedDesc('tvRewardLedger', 'createdAt', 50),
+    ]);
 
   const viewsByChannel: Record<string, number> = {};
   const errorsByChannel: Record<string, number> = {};
@@ -919,5 +975,391 @@ export async function getAdminTvOverview(db: FirestoreStore): Promise<{
       adPlacementViews,
     },
     recentEvents: recentEvents.slice(0, 50),
+    recentSessions,
+    recentRewardLedger,
+  };
+}
+
+export function calculateLiveTvBlockRewards(params: {
+  previousRemainderSeconds: number;
+  deltaActiveSeconds: number;
+  blocksAwardedToday: number;
+  pointsAwardedToday_x100000: number;
+  activeSecondsToday: number;
+  dailyActiveLimitMinutes: number;
+  rewardPointsPerBlock_x100000?: number;
+  eligibleSecondsPerBlock?: number;
+  rewardEnabled?: boolean;
+}) {
+  const rewardPerBlock = params.rewardPointsPerBlock_x100000 ?? LIVE_TV_REWARD_PER_BLOCK_X100000;
+  const secondsPerBlock = params.eligibleSecondsPerBlock ?? LIVE_TV_SECONDS_PER_BLOCK;
+  const dailyLimitMinutes = Math.max(0, Math.trunc(params.dailyActiveLimitMinutes));
+  const dailyLimitSeconds = dailyLimitMinutes * 60;
+
+  if (params.rewardEnabled === false || dailyLimitMinutes <= 0) {
+    return {
+      acceptedActiveSeconds: 0,
+      newActiveSecondsToday: params.activeSecondsToday,
+      newRemainderSeconds: params.previousRemainderSeconds,
+      blocksAwarded: 0,
+      newBlocksAwardedToday: params.blocksAwardedToday,
+      pointsAwarded_x100000: 0,
+      newPointsAwardedToday_x100000: params.pointsAwardedToday_x100000,
+      dailyCapReached: false,
+      rewardConfigPending: dailyLimitMinutes <= 0,
+    };
+  }
+
+  const remainingCapSec = Math.max(0, dailyLimitSeconds - params.activeSecondsToday);
+  const safeDelta = Math.max(0, Math.min(Math.trunc(params.deltaActiveSeconds), remainingCapSec));
+  const totalSeconds = Math.max(0, Math.trunc(params.previousRemainderSeconds)) + safeDelta;
+  const blocksAwarded = Math.floor(totalSeconds / secondsPerBlock);
+  const newRemainderSeconds = totalSeconds % secondsPerBlock;
+  const pointsAwarded_x100000 = blocksAwarded * rewardPerBlock;
+  const newActiveSecondsToday = params.activeSecondsToday + safeDelta;
+
+  return {
+    acceptedActiveSeconds: safeDelta,
+    newActiveSecondsToday,
+    newRemainderSeconds,
+    blocksAwarded,
+    newBlocksAwardedToday: params.blocksAwardedToday + blocksAwarded,
+    pointsAwarded_x100000,
+    newPointsAwardedToday_x100000: params.pointsAwardedToday_x100000 + pointsAwarded_x100000,
+    dailyCapReached: newActiveSecondsToday >= dailyLimitSeconds,
+    rewardConfigPending: false,
+  };
+}
+
+function normalizeTvUserProgress(
+  doc: Record<string, unknown> | null,
+  uid: string,
+  dhakaToday: string
+) {
+  const sameDay = doc?.dhakaDate === dhakaToday;
+  return {
+    uid,
+    dhakaDate: dhakaToday,
+    activeSecondsToday: sameDay ? Math.max(0, Number(doc?.activeSecondsToday ?? 0)) : 0,
+    blocksAwardedToday: sameDay ? Math.max(0, Number(doc?.blocksAwardedToday ?? 0)) : 0,
+    pointsAwardedToday_x100000: sameDay ? Math.max(0, Number(doc?.pointsAwardedToday_x100000 ?? 0)) : 0,
+    remainderSeconds: Math.max(0, Number(doc?.remainderSeconds ?? 0)),
+    totalEligibleSeconds: Math.max(0, Number(doc?.totalEligibleSeconds ?? 0)),
+    totalPointsEarned_x100000: Math.max(0, Number(doc?.totalPointsEarned_x100000 ?? 0)),
+    updatedAt: String(doc?.updatedAt || new Date().toISOString()),
+  };
+}
+
+export async function getTvRewardsSummary(
+  db: FirestoreStore,
+  uid: string,
+  dhakaDateOverride?: string
+) {
+  const dhakaToday = dhakaDateOverride || getDhakaDate();
+  const [settings, progressDoc] = await Promise.all([
+    getTvSettings(db),
+    db.getDoc('tvUserProgress', uid),
+  ]);
+  const progress = normalizeTvUserProgress(progressDoc, uid, dhakaToday);
+  const dailyLimitMinutes = Number(settings.dailyActiveLimitMinutes ?? 0);
+  const dailyLimitSeconds = dailyLimitMinutes * 60;
+  const rewardPerBlock_x100000 = Number(settings.rewardPointsPerBlock_x100000 ?? LIVE_TV_REWARD_PER_BLOCK_X100000);
+  const secondsPerBlock = Number(settings.eligibleSecondsPerBlock ?? LIVE_TV_SECONDS_PER_BLOCK);
+  const rewardConfigPending = dailyLimitMinutes <= 0;
+  const dailyMaxPoints_x100000 =
+    dailyLimitMinutes > 0
+      ? Math.floor(dailyLimitSeconds / secondsPerBlock) * rewardPerBlock_x100000
+      : 0;
+  const dailyCapReached = dailyLimitMinutes > 0 && progress.activeSecondsToday >= dailyLimitSeconds;
+  const rewardsActive =
+    Boolean(settings.enabled) &&
+    !Boolean(settings.maintenanceMode) &&
+    Boolean(settings.rewardEnabled) &&
+    dailyLimitMinutes > 0 &&
+    !dailyCapReached;
+
+  return {
+    dhakaDate: dhakaToday,
+    rewardEnabled: Boolean(settings.rewardEnabled),
+    rewardConfigPending,
+    rewardsActive,
+    dailyCapReached,
+    rewardPointsPerBlock_x100000: rewardPerBlock_x100000,
+    eligibleSecondsPerBlock: secondsPerBlock,
+    dailyActiveLimitMinutes: dailyLimitMinutes,
+    dailyActiveLimitSeconds: dailyLimitSeconds,
+    dailyMaxPoints_x100000,
+    activeSecondsToday: progress.activeSecondsToday,
+    blocksAwardedToday: progress.blocksAwardedToday,
+    pointsAwardedToday_x100000: progress.pointsAwardedToday_x100000,
+    remainderSeconds: progress.remainderSeconds,
+    secondsUntilNextPoint: Math.max(1, secondsPerBlock - (progress.remainderSeconds % secondsPerBlock)),
+    totalEligibleSeconds: progress.totalEligibleSeconds,
+    totalPointsEarned_x100000: progress.totalPointsEarned_x100000,
+  };
+}
+
+export async function startTvViewingSession(
+  db: FirestoreStore,
+  uid: string,
+  params: {
+    channelId: string;
+    deviceType?: TvDeviceType;
+    nowMsOverride?: number;
+    dhakaDateOverride?: string;
+  }
+) {
+  const userDoc = await db.getDoc('users', uid);
+  if (userDoc && userDoc.status === 'suspended') {
+    throw new Error('ACCOUNT_SUSPENDED');
+  }
+
+  const channel = await getPublicTvChannelById(db, params.channelId);
+  if (!channel) {
+    throw new Error('TV_CHANNEL_NOT_FOUND');
+  }
+
+  const nowMs = params.nowMsOverride ?? Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const dhakaToday = params.dhakaDateOverride || getDhakaDate(new Date(nowMs));
+  const deviceType: TvDeviceType =
+    params.deviceType && VALID_TV_DEVICES.has(params.deviceType) ? params.deviceType : 'desktop';
+
+  // Close any previously active viewing sessions so a user cannot farm overlapping TV sessions
+  const existingSessions = await db.queryByUser('tvViewingSessions', 'userId', uid, 25);
+  const closeWrites: AtomicWrite[] = [];
+  for (const s of existingSessions) {
+    if (s.status === 'active' && s.sessionId) {
+      closeWrites.push({
+        collection: 'tvViewingSessions',
+        docId: String(s.sessionId),
+        data: {
+          ...s,
+          status: 'ended',
+          endedAt: nowIso,
+          updatedAt: nowIso,
+        },
+      });
+    }
+  }
+
+  const sessionId = `tvsess_${uid.slice(0, 8)}_${nowMs}_${Math.random().toString(36).slice(2, 6)}`;
+  const sessionDoc = {
+    sessionId,
+    userId: uid,
+    channelId: String(channel.id),
+    channelName: String(channel.name || ''),
+    deviceType,
+    status: 'active',
+    dhakaDate: dhakaToday,
+    startedAt: nowIso,
+    startedAtMs: nowMs,
+    lastSliceAtMs: nowMs,
+    lastSequence: 0,
+    eligibleSeconds: 0,
+    pointsEarned_x100000: 0,
+    processedKeys: [] as string[],
+    updatedAt: nowIso,
+  };
+
+  await db.commitAtomic([
+    ...closeWrites,
+    {
+      collection: 'tvViewingSessions',
+      docId: sessionId,
+      mustNotExist: true,
+      data: sessionDoc,
+    },
+  ]);
+
+  const summary = await getTvRewardsSummary(db, uid, dhakaToday);
+  return {
+    session: sessionDoc,
+    summary,
+  };
+}
+
+export async function processTvViewingSlice(
+  db: FirestoreStore,
+  uid: string,
+  params: {
+    sessionId: string;
+    sequence: number;
+    idempotencyKey?: string;
+    eventType: 'heartbeat' | 'pause' | 'resume' | 'end';
+    isVisible: boolean;
+    isFocused: boolean;
+    isPlaying: boolean;
+    isPaused: boolean;
+    isShowingAd: boolean;
+    isBuffering: boolean;
+    hasError: boolean;
+    nowMsOverride?: number;
+    dhakaDateOverride?: string;
+  }
+) {
+  const session = await db.getDoc('tvViewingSessions', params.sessionId);
+  if (!session || session.userId !== uid) {
+    throw new Error('TV_SESSION_NOT_FOUND');
+  }
+
+  const processedKeys = Array.isArray(session.processedKeys)
+    ? session.processedKeys.map((k) => String(k))
+    : [];
+  if (params.idempotencyKey && processedKeys.includes(params.idempotencyKey)) {
+    const summary = await getTvRewardsSummary(db, uid, params.dhakaDateOverride);
+    return {
+      deduplicated: true,
+      acceptedActiveSeconds: 0,
+      blocksAwarded: 0,
+      pointsAwarded_x100000: 0,
+      session,
+      summary,
+    };
+  }
+
+  if (session.status !== 'active') {
+    throw new Error('TV_SESSION_ENDED');
+  }
+
+  if (!Number.isInteger(params.sequence) || params.sequence <= Number(session.lastSequence ?? 0)) {
+    throw new Error('STALE_TV_SESSION_EVENT');
+  }
+
+  const nowMs = params.nowMsOverride ?? Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const dhakaToday = params.dhakaDateOverride || getDhakaDate(new Date(nowMs));
+  const [settings, progressDoc, channel] = await Promise.all([
+    getTvSettings(db),
+    db.getDoc('tvUserProgress', uid),
+    getPublicTvChannelById(db, String(session.channelId || '')),
+  ]);
+
+  const progress = normalizeTvUserProgress(progressDoc, uid, dhakaToday);
+  const lastSliceAtMs = Number(session.lastSliceAtMs ?? session.startedAtMs ?? nowMs);
+  const rawElapsedSec = Math.max(0, Math.floor((nowMs - lastSliceAtMs) / 1000));
+  const cappedElapsedSec = Math.min(rawElapsedSec, LIVE_TV_MAX_HEARTBEAT_DELTA_SEC);
+
+  const isEligible =
+    params.eventType !== 'pause' &&
+    Boolean(channel) &&
+    params.isVisible &&
+    params.isFocused &&
+    params.isPlaying &&
+    !params.isPaused &&
+    !params.isShowingAd &&
+    !params.isBuffering &&
+    !params.hasError &&
+    Boolean(settings.enabled) &&
+    !Boolean(settings.maintenanceMode) &&
+    Boolean(settings.rewardEnabled) &&
+    Number(settings.dailyActiveLimitMinutes ?? 0) > 0;
+
+  const rewardCalc = calculateLiveTvBlockRewards({
+    previousRemainderSeconds: progress.remainderSeconds,
+    deltaActiveSeconds: isEligible ? cappedElapsedSec : 0,
+    blocksAwardedToday: progress.blocksAwardedToday,
+    pointsAwardedToday_x100000: progress.pointsAwardedToday_x100000,
+    activeSecondsToday: progress.activeSecondsToday,
+    dailyActiveLimitMinutes: Number(settings.dailyActiveLimitMinutes ?? 0),
+    rewardPointsPerBlock_x100000: Number(settings.rewardPointsPerBlock_x100000 ?? LIVE_TV_REWARD_PER_BLOCK_X100000),
+    eligibleSecondsPerBlock: Number(settings.eligibleSecondsPerBlock ?? LIVE_TV_SECONDS_PER_BLOCK),
+    rewardEnabled: Boolean(settings.rewardEnabled),
+  });
+
+  const nextKeys = params.idempotencyKey
+    ? [...processedKeys.slice(-49), params.idempotencyKey]
+    : processedKeys;
+
+  const updatedSession = {
+    ...session,
+    status: params.eventType === 'end' ? 'ended' : 'active',
+    lastSliceAtMs: nowMs,
+    lastSequence: params.sequence,
+    eligibleSeconds: Number(session.eligibleSeconds ?? 0) + rewardCalc.acceptedActiveSeconds,
+    pointsEarned_x100000: Number(session.pointsEarned_x100000 ?? 0) + rewardCalc.pointsAwarded_x100000,
+    processedKeys: nextKeys,
+    ...(params.eventType === 'end' ? { endedAt: nowIso } : {}),
+    updatedAt: nowIso,
+  };
+
+  const updatedProgress = {
+    ...progress,
+    dhakaDate: dhakaToday,
+    activeSecondsToday: rewardCalc.newActiveSecondsToday,
+    blocksAwardedToday: rewardCalc.newBlocksAwardedToday,
+    pointsAwardedToday_x100000: rewardCalc.newPointsAwardedToday_x100000,
+    remainderSeconds: rewardCalc.newRemainderSeconds,
+    totalEligibleSeconds: progress.totalEligibleSeconds + rewardCalc.acceptedActiveSeconds,
+    totalPointsEarned_x100000: progress.totalPointsEarned_x100000 + rewardCalc.pointsAwarded_x100000,
+    updatedAt: nowIso,
+  };
+
+  const extraWrites: AtomicWrite[] = [
+    {
+      collection: 'tvViewingSessions',
+      docId: params.sessionId,
+      data: updatedSession,
+    },
+    {
+      collection: 'tvUserProgress',
+      docId: uid,
+      data: updatedProgress,
+    },
+  ];
+
+  let transactionId: string | undefined;
+
+  if (rewardCalc.pointsAwarded_x100000 > 0) {
+    const ledgerId = `tvrew_${params.sessionId}_${params.sequence}`;
+    extraWrites.push({
+      collection: 'tvRewardLedger',
+      docId: ledgerId,
+      mustNotExist: true,
+      data: {
+        ledgerId,
+        userId: uid,
+        sessionId: params.sessionId,
+        channelId: String(session.channelId || ''),
+        channelName: String(session.channelName || ''),
+        blocksAwarded: rewardCalc.blocksAwarded,
+        eligibleSecondsAdded: rewardCalc.acceptedActiveSeconds,
+        pointsAwarded_x100000: rewardCalc.pointsAwarded_x100000,
+        dhakaDate: dhakaToday,
+        createdAt: nowIso,
+      },
+    });
+
+    const ledgerRes = await applyAtomicWalletLedger(db, {
+      userId: uid,
+      type: 'LIVE_TV_REWARD',
+      pointsDelta_x100000: rewardCalc.pointsAwarded_x100000,
+      source: 'live_tv_watch',
+      referenceId: params.sessionId,
+      idempotencyKey: `tv_${params.sessionId}_${params.sequence}`,
+      description: `Live TV watch reward (+${formatX100000(rewardCalc.pointsAwarded_x100000)} pts for ${rewardCalc.blocksAwarded * 10} active min)`,
+      metadata: {
+        channelId: session.channelId,
+        channelName: session.channelName,
+        blocksAwarded: rewardCalc.blocksAwarded,
+        dhakaDate: dhakaToday,
+      },
+      extraWrites,
+      dhakaDateOverride: dhakaToday,
+    });
+    transactionId = ledgerRes.transactionId;
+  } else {
+    await db.commitAtomic(extraWrites);
+  }
+
+  const summary = await getTvRewardsSummary(db, uid, dhakaToday);
+  return {
+    deduplicated: false,
+    acceptedActiveSeconds: rewardCalc.acceptedActiveSeconds,
+    blocksAwarded: rewardCalc.blocksAwarded,
+    pointsAwarded_x100000: rewardCalc.pointsAwarded_x100000,
+    ...(transactionId ? { transactionId } : {}),
+    session: updatedSession,
+    summary,
   };
 }

@@ -2,8 +2,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ChevronLeft,
   ChevronRight,
+  Clock,
   ExternalLink,
   Globe2,
+  Lock,
   Monitor,
   Radio,
   Search,
@@ -13,6 +15,7 @@ import {
   Wrench,
 } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
+import { useRewards } from '../../context/RewardsContext';
 import { workersApi } from '../../services/workersApi';
 import {
   LiveTvAdPlacementId,
@@ -22,8 +25,15 @@ import {
   LiveTvDeviceType,
   LiveTvGlobalSettings,
 } from '../../types/rewards';
-import { LiveTvPlayer, isSafeHttpsStreamUrl } from './LiveTvPlayer';
+import { formatPointsX100000 } from '../../utils/points';
+import {
+  LiveTvPlayer,
+  LiveTvPlayerPlaybackState,
+  isSafeHttpsStreamUrl,
+} from './LiveTvPlayer';
 import { LiveTvAdSlot } from './LiveTvAdSlot';
+
+const PRIORITY_CATEGORIES = ['Bangladesh TV', 'International TV', 'Sports TV'];
 
 export function detectLiveTvDeviceType(): LiveTvDeviceType {
   if (typeof navigator === 'undefined') return 'desktop';
@@ -37,9 +47,6 @@ export function detectLiveTvDeviceType(): LiveTvDeviceType {
   return 'desktop';
 }
 
-/**
- * Spatial geometric D-pad focus navigator for Android TV browsers & keyboard-only navigation.
- */
 export function findNextFocusableInDirection(
   current: HTMLElement,
   candidates: HTMLElement[],
@@ -83,6 +90,14 @@ export function findNextFocusableInDirection(
 
 export const LiveTvView: React.FC = () => {
   const { language, t } = useLanguage();
+  const {
+    permissions,
+    tvRewardsSummary,
+    startTvWatchSession,
+    sendTvWatchSlice,
+    openAuthModal,
+  } = useRewards();
+
   const rootRef = useRef<HTMLDivElement | null>(null);
   const channelListRef = useRef<HTMLDivElement | null>(null);
   const fullscreenToggleRef = useRef<(() => void) | null>(null);
@@ -97,6 +112,10 @@ export const LiveTvView: React.FC = () => {
     defaultCategory: 'all',
     enabledCategories: [],
     featuredChannelIds: [],
+    rewardEnabled: true,
+    rewardPointsPerBlock_x100000: 100000,
+    eligibleSecondsPerBlock: 600,
+    dailyActiveLimitMinutes: 0,
     updatedAt: '',
   });
   const [loading, setLoading] = useState(true);
@@ -107,6 +126,29 @@ export const LiveTvView: React.FC = () => {
   const [selectedChannelId, setSelectedChannelId] = useState<string | null>(null);
   const [tvRemoteMode, setTvRemoteMode] = useState<boolean>(() => detectLiveTvDeviceType() === 'tv');
   const [sessionId] = useState<string>(() => `tv_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
+
+  // Active watch reward session state
+  const [playerState, setPlayerState] = useState<LiveTvPlayerPlaybackState>({
+    isPlaying: false,
+    isPaused: true,
+    isBuffering: false,
+    hasError: false,
+    isExternalOnly: true,
+    isMuted: false,
+    isFullscreen: false,
+  });
+  const [isTabVisible, setIsTabVisible] = useState<boolean>(() =>
+    typeof document === 'undefined' ? true : document.visibilityState === 'visible'
+  );
+  const [isWindowFocused, setIsWindowFocused] = useState<boolean>(() =>
+    typeof document === 'undefined' ? true : document.hasFocus()
+  );
+  const activeRewardSessionRef = useRef<{
+    sessionId: string;
+    channelId: string;
+    sequence: number;
+  } | null>(null);
+  const sliceBusyRef = useRef<boolean>(false);
 
   useEffect(() => {
     let mounted = true;
@@ -142,6 +184,32 @@ export const LiveTvView: React.FC = () => {
     };
   }, []);
 
+  useEffect(() => {
+    if (typeof document === 'undefined' || typeof window === 'undefined') return;
+    const handleVisibility = () => setIsTabVisible(document.visibilityState === 'visible');
+    const handleFocus = () => setIsWindowFocused(true);
+    const handleBlur = () => setIsWindowFocused(false);
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('focus', handleFocus);
+    window.addEventListener('blur', handleBlur);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('focus', handleFocus);
+      window.removeEventListener('blur', handleBlur);
+    };
+  }, []);
+
+  const orderedCategories = useMemo(() => {
+    return [...categories].sort((a, b) => {
+      const idxA = PRIORITY_CATEGORIES.indexOf(a.name);
+      const idxB = PRIORITY_CATEGORIES.indexOf(b.name);
+      if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+      if (idxA !== -1) return -1;
+      if (idxB !== -1) return 1;
+      return (a.sortOrder ?? 99) - (b.sortOrder ?? 99);
+    });
+  }, [categories]);
+
   const filteredChannels = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return channels.filter((ch) => {
@@ -161,10 +229,7 @@ export const LiveTvView: React.FC = () => {
     return channels.find((c) => c.id === selectedChannelId) || filteredChannels[0] || channels[0] || null;
   }, [channels, filteredChannels, selectedChannelId]);
 
-  const featuredChannels = useMemo(
-    () => channels.filter((c) => c.isFeatured),
-    [channels]
-  );
+  const featuredChannels = useMemo(() => channels.filter((c) => c.isFeatured), [channels]);
 
   const relatedChannels = useMemo(() => {
     if (!activeChannel) return [];
@@ -177,6 +242,143 @@ export const LiveTvView: React.FC = () => {
     () => (tvRemoteMode ? 'tv' : detectLiveTvDeviceType()),
     [tvRemoteMode]
   );
+
+  // Start / end server-verified watch reward session per active channel
+  useEffect(() => {
+    const eligibleChannel =
+      permissions.isRegistered &&
+      activeChannel &&
+      activeChannel.isActive &&
+      activeChannel.permissionStatus === 'verified' &&
+      activeChannel.streamType !== 'external_only' &&
+      tvRewardsSummary.rewardsActive &&
+      !tvRewardsSummary.dailyCapReached;
+
+    if (!eligibleChannel || !activeChannel) {
+      if (activeRewardSessionRef.current) {
+        const prev = activeRewardSessionRef.current;
+        activeRewardSessionRef.current = null;
+        void sendTvWatchSlice('end', {
+          sessionId: prev.sessionId,
+          sequence: prev.sequence + 1,
+          isPlaying: false,
+          isVisible: isTabVisible,
+          isFocused: isWindowFocused,
+          isPaused: true,
+          isShowingAd: false,
+          isBuffering: false,
+          hasError: false,
+        });
+      }
+      return;
+    }
+
+    let cancelled = false;
+    const channelId = activeChannel.id;
+
+    const initSession = async () => {
+      if (activeRewardSessionRef.current && activeRewardSessionRef.current.channelId !== channelId) {
+        const prev = activeRewardSessionRef.current;
+        activeRewardSessionRef.current = null;
+        await sendTvWatchSlice('end', {
+          sessionId: prev.sessionId,
+          sequence: prev.sequence + 1,
+          isPlaying: false,
+          isVisible: isTabVisible,
+          isFocused: isWindowFocused,
+          isPaused: true,
+          isShowingAd: false,
+          isBuffering: false,
+          hasError: false,
+        });
+      }
+
+      if (activeRewardSessionRef.current?.channelId === channelId) return;
+      const res = await startTvWatchSession(channelId, deviceType);
+      if (cancelled || !res.ok || !res.session) return;
+      activeRewardSessionRef.current = {
+        sessionId: res.session.sessionId,
+        channelId,
+        sequence: res.session.lastSequence || 0,
+      };
+    };
+
+    void initSession();
+
+    return () => {
+      cancelled = true;
+      if (activeRewardSessionRef.current && activeRewardSessionRef.current.channelId === channelId) {
+        const prev = activeRewardSessionRef.current;
+        activeRewardSessionRef.current = null;
+        void sendTvWatchSlice('end', {
+          sessionId: prev.sessionId,
+          sequence: prev.sequence + 1,
+          isPlaying: false,
+          isVisible: false,
+          isFocused: false,
+          isPaused: true,
+          isShowingAd: false,
+          isBuffering: false,
+          hasError: false,
+        });
+      }
+    };
+  }, [
+    permissions.isRegistered,
+    activeChannel?.id,
+    activeChannel?.isActive,
+    activeChannel?.permissionStatus,
+    activeChannel?.streamType,
+    tvRewardsSummary.rewardsActive,
+    tvRewardsSummary.dailyCapReached,
+    deviceType,
+    startTvWatchSession,
+    sendTvWatchSlice,
+  ]);
+
+  const isEligibleTickNow =
+    permissions.isRegistered &&
+    tvRewardsSummary.rewardsActive &&
+    !tvRewardsSummary.dailyCapReached &&
+    isTabVisible &&
+    isWindowFocused &&
+    playerState.isPlaying &&
+    !playerState.isPaused &&
+    !playerState.isBuffering &&
+    !playerState.hasError &&
+    !playerState.isExternalOnly;
+
+  // Periodic 15-second verified heartbeat when actively watching
+  useEffect(() => {
+    if (!isEligibleTickNow) return;
+    const interval = window.setInterval(() => {
+      const active = activeRewardSessionRef.current;
+      if (!active || sliceBusyRef.current) return;
+      sliceBusyRef.current = true;
+      const nextSeq = active.sequence + 1;
+      active.sequence = nextSeq;
+      void sendTvWatchSlice('heartbeat', {
+        sessionId: active.sessionId,
+        sequence: nextSeq,
+        isPlaying: playerState.isPlaying,
+        isVisible: isTabVisible,
+        isFocused: isWindowFocused,
+        isPaused: playerState.isPaused,
+        isShowingAd: false,
+        isBuffering: playerState.isBuffering,
+        hasError: playerState.hasError,
+      }).finally(() => {
+        sliceBusyRef.current = false;
+      });
+    }, 15000);
+    return () => window.clearInterval(interval);
+  }, [
+    isEligibleTickNow,
+    playerState,
+    isTabVisible,
+    isWindowFocused,
+    sendTvWatchSlice,
+  ]);
 
   const handlePlaybackEvent = useCallback(
     (eventType: 'view' | 'playback_error' | 'retry', errorReason?: string) => {
@@ -330,6 +532,9 @@ export const LiveTvView: React.FC = () => {
     );
   }
 
+  const blockSec = Math.max(60, tvRewardsSummary.eligibleSecondsPerBlock || 600);
+  const blockPct = Math.min(100, Math.round((tvRewardsSummary.remainderSeconds / blockSec) * 100));
+
   return (
     <div ref={rootRef} className={`space-y-5 ${tvRemoteMode ? 'text-base' : ''}`}>
       {/* Header Banner */}
@@ -340,12 +545,12 @@ export const LiveTvView: React.FC = () => {
               <Tv className="w-4 h-4" />
             </span>
             <h1 className="text-lg sm:text-xl font-bold text-[#0B1F45]">{t.liveTv.title}</h1>
-            <span className="px-2.5 py-0.5 rounded-lg bg-[#EAF1FC] text-[#174EA6] text-[11px] font-bold">
-              0 {t.common.pts}
+            <span className="px-2.5 py-0.5 rounded-lg bg-[#EAF1FC] text-[#174EA6] text-[11px] font-bold tabular-nums">
+              {formatPointsX100000(tvRewardsSummary.rewardPointsPerBlock_x100000)} {t.common.pts} / 10 min
             </span>
           </div>
           <p className="text-xs sm:text-sm text-[#0B1F45]/70">{t.liveTv.subtitle}</p>
-          <p className="text-[11px] text-[#174EA6]/80 font-medium">{t.liveTv.zeroPointsNotice}</p>
+          <p className="text-[11px] text-[#174EA6]/80 font-medium">{t.liveTv.watchRewardsRule}</p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -385,6 +590,71 @@ export const LiveTvView: React.FC = () => {
         </div>
       </div>
 
+      {/* Live TV Active Watch Rewards Progress Card */}
+      <div className="glass-surface rounded-2xl p-4 sm:p-5 border border-[#174EA6]/12">
+        {permissions.isGuest ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2.5 text-[#0B1F45]/80">
+              <Lock className="w-4 h-4 text-[#174EA6] shrink-0" />
+              <span>{t.liveTv.guestWatchRewardsNote}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => openAuthModal('register', '/live-tv')}
+              className="min-h-[36px] px-4 py-1.5 rounded-xl glossy-primary-btn text-white text-xs font-semibold whitespace-nowrap"
+            >
+              {t.conversionModal.createAccountBtn}
+            </button>
+          </div>
+        ) : tvRewardsSummary.rewardConfigPending ? (
+          <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div className="flex items-center gap-2 text-[#0B1F45]/80">
+              <Clock className="w-4 h-4 text-[#F5A623] shrink-0" />
+              <span>{t.liveTv.watchRewardsPendingAdmin}</span>
+            </div>
+            <span className="font-mono font-semibold text-[#174EA6]">
+              Free Streaming Active · 0 pts until daily limit set
+            </span>
+          </div>
+        ) : !tvRewardsSummary.rewardEnabled ? (
+          <div className="flex items-center gap-2 text-xs text-[#0B1F45]/75">
+            <Clock className="w-4 h-4 text-[#F5A623] shrink-0" />
+            <span>Live TV Watch Rewards are paused by Admin. Free Live TV streaming continues normally.</span>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2">
+                <Clock className="w-4 h-4 text-[#174EA6]" />
+                <span className="font-bold text-[#0B1F45]">{t.liveTv.watchRewardsTitle}</span>
+                <span className="text-[#0B1F45]/60">
+                  · {isEligibleTickNow ? 'Active timer counting' : 'Waiting for active foreground playback'}
+                </span>
+              </div>
+              <div className="font-mono font-semibold text-[#174EA6] tabular-nums">
+                Today: +{formatPointsX100000(tvRewardsSummary.pointsAwardedToday_x100000)} {t.common.pts} ({Math.floor(tvRewardsSummary.activeSecondsToday / 60)}/{tvRewardsSummary.dailyActiveLimitMinutes}m)
+              </div>
+            </div>
+            <div className="w-full h-2 rounded-full bg-[#EAF1FC] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-[#2878F0] transition-all"
+                style={{ width: `${blockPct}%` }}
+              />
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#0B1F45]/65 tabular-nums">
+              <span>
+                Progress toward next +{formatPointsX100000(tvRewardsSummary.rewardPointsPerBlock_x100000)} {t.common.pts}: {Math.floor(tvRewardsSummary.remainderSeconds / 60)}m {tvRewardsSummary.remainderSeconds % 60}s / {Math.floor(blockSec / 60)}m
+              </span>
+              <span>
+                {tvRewardsSummary.dailyCapReached
+                  ? 'Daily active watch limit reached'
+                  : `${Math.ceil(tvRewardsSummary.secondsUntilNextPoint / 60)}m left for next block`}
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+
       {tvRemoteMode && (
         <div className="rounded-2xl bg-[#0B1F45] text-white px-4 py-2.5 text-xs font-medium flex flex-wrap items-center justify-between gap-2">
           <span>{t.liveTv.tvRemoteHint}</span>
@@ -398,7 +668,6 @@ export const LiveTvView: React.FC = () => {
         </div>
       )}
 
-      {/* Honest Empty State when Admin has not verified/activated any authorized channels yet */}
       {channels.length === 0 ? (
         <div className="glass-surface rounded-3xl p-8 text-center border border-[#174EA6]/15 space-y-3">
           <Radio className="w-11 h-11 text-[#174EA6] mx-auto" />
@@ -409,7 +678,6 @@ export const LiveTvView: React.FC = () => {
         </div>
       ) : (
         <>
-          {/* Category Page Banner Placement when filtering a specific category */}
           {selectedCategory !== 'all' && (
             <LiveTvAdSlot
               placementId="LIVE_TV_CATEGORY_PAGE"
@@ -419,11 +687,9 @@ export const LiveTvView: React.FC = () => {
             />
           )}
 
-          {/* Main Responsive Grid:
-              Mobile (<lg): Player first (order-1), Mobile Ad below player (order-2), Channel Info (order-3), Directory (order-4)
-              Desktop (lg+): Left Channel List | Center Player + Info + Below Ad + Related | Right Ad Sidebar (if configured) */}
+          {/* Main Responsive Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            {/* LEFT COLUMN (Desktop): Categories + Search + Channel List + Below-List Ad */}
+            {/* LEFT COLUMN: Categories + Search + Quick Channel Switcher */}
             <section
               ref={channelListRef}
               aria-label={t.liveTv.channelDirectory}
@@ -432,12 +698,11 @@ export const LiveTvView: React.FC = () => {
               <div className="glass-surface rounded-3xl p-4 space-y-3 border border-[#174EA6]/12">
                 <div className="flex items-center justify-between">
                   <h2 className="text-sm font-bold text-[#0B1F45]">{t.liveTv.channelDirectory}</h2>
-                  <span className="text-[11px] font-mono text-[#174EA6] font-bold">
+                  <span className="text-[11px] font-mono text-[#174EA6] font-bold tabular-nums">
                     {filteredChannels.length}
                   </span>
                 </div>
 
-                {/* Search Input */}
                 <div className="relative">
                   <Search className="w-4 h-4 text-[#0B1F45]/45 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <input
@@ -449,7 +714,6 @@ export const LiveTvView: React.FC = () => {
                   />
                 </div>
 
-                {/* Category Filter Buttons */}
                 <div className="flex flex-wrap gap-1.5">
                   <button
                     type="button"
@@ -463,7 +727,7 @@ export const LiveTvView: React.FC = () => {
                   >
                     {t.liveTv.allCategories}
                   </button>
-                  {categories.map((cat) => (
+                  {orderedCategories.map((cat) => (
                     <button
                       key={cat.id}
                       type="button"
@@ -480,8 +744,7 @@ export const LiveTvView: React.FC = () => {
                   ))}
                 </div>
 
-                {/* Scrollable Channel Selector List */}
-                <div className="space-y-2 max-h-[460px] overflow-y-auto pr-1">
+                <div className="space-y-2 max-h-[420px] overflow-y-auto pr-1">
                   {filteredChannels.map((ch) => {
                     const selected = activeChannel?.id === ch.id;
                     return (
@@ -542,7 +805,6 @@ export const LiveTvView: React.FC = () => {
                 </div>
               </div>
 
-              {/* Desktop Below Channel List Ad Placement */}
               <div className="hidden lg:block">
                 <LiveTvAdSlot
                   placementId="LIVE_TV_BELOW_CHANNEL_LIST"
@@ -553,17 +815,17 @@ export const LiveTvView: React.FC = () => {
               </div>
             </section>
 
-            {/* CENTER STAGE: Player + Mobile Below-Player Ad + Channel Info + Desktop Below-Player Ad + Related */}
+            {/* CENTER STAGE: Player + Metadata + Below Player Ad + Related */}
             <section className="order-1 lg:order-2 lg:col-span-6 space-y-4">
               <LiveTvPlayer
                 channel={activeChannel}
                 tvRemoteMode={tvRemoteMode}
                 onPlaybackEvent={handlePlaybackEvent}
+                onPlaybackStateChange={setPlayerState}
                 fullscreenToggleRef={fullscreenToggleRef}
                 playPauseToggleRef={playPauseToggleRef}
               />
 
-              {/* Mobile Ad Directly Below Player (never overlapping controls) */}
               <div className="lg:hidden">
                 <LiveTvAdSlot
                   placementId="LIVE_TV_MOBILE_BELOW_PLAYER"
@@ -573,7 +835,6 @@ export const LiveTvView: React.FC = () => {
                 />
               </div>
 
-              {/* Channel Metadata & Legal Attribution Card */}
               {activeChannel && (
                 <div className="glass-surface rounded-3xl p-4 sm:p-5 border border-[#174EA6]/12 space-y-3">
                   <div className="flex flex-wrap items-start justify-between gap-3">
@@ -621,7 +882,6 @@ export const LiveTvView: React.FC = () => {
                 </div>
               )}
 
-              {/* Desktop Below Player Ad Placement */}
               <div className="hidden lg:block">
                 <LiveTvAdSlot
                   placementId="LIVE_TV_BELOW_PLAYER"
@@ -631,7 +891,6 @@ export const LiveTvView: React.FC = () => {
                 />
               </div>
 
-              {/* Related Channels */}
               {relatedChannels.length > 0 && (
                 <div className="glass-surface rounded-3xl p-4 sm:p-5 border border-[#174EA6]/12 space-y-3">
                   <h3 className="text-sm font-bold text-[#0B1F45]">{t.liveTv.relatedHeading}</h3>
@@ -655,7 +914,7 @@ export const LiveTvView: React.FC = () => {
               )}
             </section>
 
-            {/* RIGHT SIDEBAR (Desktop): Configurable Ad Sidebar + Featured Channels */}
+            {/* RIGHT SIDEBAR */}
             <aside className="order-2 lg:order-3 lg:col-span-3 space-y-4">
               <div className="hidden lg:block">
                 <LiveTvAdSlot
@@ -704,6 +963,77 @@ export const LiveTvView: React.FC = () => {
               )}
             </aside>
           </div>
+
+          {/* Responsive Channel Catalog Grid View + Optional LIVE_TV_CHANNEL_GRID Ad Slot */}
+          <section className="space-y-4 pt-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-base font-bold text-[#0B1F45]">
+                  {selectedCategory === 'all' ? 'All Authorized Channels (Grid View)' : `${selectedCategory} Channels`}
+                </h2>
+                <p className="text-xs text-[#0B1F45]/60">
+                  Bangladesh TV, International TV &amp; Sports TV verified sources
+                </p>
+              </div>
+              <span className="text-xs font-mono font-semibold text-[#174EA6] tabular-nums">
+                {filteredChannels.length} channels
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+              {filteredChannels.map((ch) => {
+                const selected = activeChannel?.id === ch.id;
+                return (
+                  <button
+                    key={`grid-${ch.id}`}
+                    type="button"
+                    data-tv-focusable="true"
+                    onClick={() => setSelectedChannelId(ch.id)}
+                    className={`rounded-2xl p-4 text-left border transition-all flex flex-col justify-between gap-3 ${
+                      selected
+                        ? 'bg-[#0B1F45] text-white border-[#0B1F45] shadow-md'
+                        : 'glass-surface text-[#0B1F45] hover:border-[#2878F0]/40 hover:shadow-md'
+                    } ${tvFocusClass}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      {ch.logoUrl ? (
+                        <img
+                          src={ch.logoUrl}
+                          alt={ch.name}
+                          referrerPolicy="no-referrer"
+                          className="w-10 h-10 rounded-xl object-contain bg-white p-1 border border-[#174EA6]/10"
+                        />
+                      ) : (
+                        <div
+                          className={`w-10 h-10 rounded-xl flex items-center justify-center font-bold text-xs ${
+                            selected ? 'bg-[#2878F0] text-white' : 'bg-[#EAF1FC] text-[#174EA6]'
+                          }`}
+                        >
+                          {ch.name.slice(0, 2).toUpperCase()}
+                        </div>
+                      )}
+                      <span className={`text-[10px] font-bold uppercase ${selected ? 'text-emerald-300' : 'text-[#16A36A]'}`}>
+                        {ch.isFeatured ? 'Featured · Live' : 'Live'}
+                      </span>
+                    </div>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold truncate">{ch.name}</div>
+                      <div className={`text-xs truncate mt-0.5 ${selected ? 'text-white/75' : 'text-[#0B1F45]/60'}`}>
+                        {ch.category} · {ch.country}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <LiveTvAdSlot
+              placementId="LIVE_TV_CHANNEL_GRID"
+              advertisements={advertisements}
+              tvRemoteMode={tvRemoteMode}
+              onImpression={handleAdImpression}
+            />
+          </section>
         </>
       )}
     </div>

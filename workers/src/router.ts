@@ -1,20 +1,29 @@
 import { verifyFirebaseIdToken, VerifiedFirebaseToken } from './security/firebaseJwt';
 import { checkRateLimit } from './security/rateLimit';
 import { verifyTurnstileToken } from './security/turnstile';
-import { FirestoreRestClient, FirestoreStore, WorkersEnv } from './repositories/firestoreRest';
 import {
-  bdtToRequiredPointsX100000,
+  FirebaseServiceAccountError,
+  FirestoreRestClient,
+  FirestoreStore,
+  WorkersEnv,
+} from './repositories/firestoreRest';
+import {
   applyAtomicWalletLedger,
   CONFIRMED_DEFAULTS_X100000,
+  DEFAULT_WITHDRAWAL_METHODS,
   evaluateReferralQualification,
   formatX100000,
   getDhakaDate,
   getGlobalSettings,
   getRewardVideoStatus,
   getSocialVideoFeed,
+  MIN_RECHARGE_POINTS_X100000,
+  MIN_WITHDRAWAL_POINTS_X100000,
   normalizeTransactionToV2,
   normalizeWalletToV2,
   preflightRewardVideoSession,
+  processAdminRechargeStatus,
+  processAdminWithdrawalStatus,
   processDailyCheckin,
   processGuestQuizCheck,
   processQuizSubmission,
@@ -22,25 +31,21 @@ import {
   processSocialSync,
   readPointsUnits,
   registerReferralLink,
+  requestCashWithdrawal,
+  requestMobileRecharge,
   submitSocialVideo,
+  SUPPORTED_BD_OPERATORS,
+  WithdrawalMethodConfig,
 } from './services/rewardEngine';
-import {
-  DEFAULT_GAME_SETTINGS,
-  DEFAULT_GAMES_CATALOG,
-  getBusStandProgress,
-  getGamesCatalog,
-  getGameSettings,
-  getGamesSummary,
-  processGameSlice,
-  saveBusStandLevelCompletion,
-  startGameSession,
-} from './services/gamesEngine';
 import {
   getAdminTvOverview,
   getPublicLiveTvBundle,
   getPublicTvChannelById,
+  getTvRewardsSummary,
   invalidateLiveTvCache,
+  processTvViewingSlice,
   recordTvPlaybackEvent,
+  startTvViewingSession,
   TvAdPlacementId,
   TvDeviceType,
   updateTvAdvertisements,
@@ -178,7 +183,7 @@ export async function handleApiRequest(
 
   const db: FirestoreStore = injectedDb || new FirestoreRestClient(env);
 
-  // Public leaderboard, videos, quiz catalog, games list, and entertainment-only guest quiz check (Zero PII, Zero Points)
+  // Public leaderboard, videos, quiz catalog, and entertainment-only guest quiz check (Zero PII, Zero Points)
   if (path === '/api/leaderboard' && method === 'GET') {
     const lb = await db.getDoc('leaderboards', 'weekly');
     const entries = Array.isArray(lb?.entries)
@@ -199,20 +204,36 @@ export async function handleApiRequest(
   }
 
   if (path === '/api/public/quiz' && method === 'GET') {
-    const [categories, rawChallenges] = await Promise.all([
+    const [categories, rawChallenges, settings] = await Promise.all([
       db.queryActive('quiz_categories', 20),
       db.queryActive('quiz_challenges', 100),
+      getGlobalSettings(db),
     ]);
-    const challenges = rawChallenges.map((c) => ({
-      ...c,
-      points_x100000: readPointsUnits(c, 'points_x100000', 'points_x100', 5000),
-    }));
-    return jsonResponse({ ok: true, categories, challenges }, 200, corsOrigin);
-  }
-
-  if (path === '/api/games/list' && method === 'GET') {
-    const [games, settings] = await Promise.all([getGamesCatalog(db), getGameSettings(db)]);
-    return jsonResponse({ ok: true, games, settings }, 200, corsOrigin);
+    const challenges = rawChallenges.map((c) => {
+      const custom = c.customPointsOverride === true;
+      const pts = custom
+        ? readPointsUnits(c, 'points_x100000', 'points_x100', settings.quizPointsPerCorrect_x100000)
+        : settings.quizPointsPerCorrect_x100000;
+      return {
+        ...c,
+        points_x100000: pts,
+      };
+    });
+    return jsonResponse(
+      {
+        ok: true,
+        categories,
+        challenges,
+        quizSettings: {
+          quizPointsPerCorrect_x100000: settings.quizPointsPerCorrect_x100000,
+          dailyQuizLimit: settings.dailyQuizLimit,
+          quizAdEveryQuestions: settings.quizAdEveryQuestions,
+          quizAdPlacement: settings.quizAdPlacement,
+        },
+      },
+      200,
+      corsOrigin
+    );
   }
 
   // Public Rewardly Live TV Catalog, Categories, Featured Channels & Playback Telemetry (0 points earned)
@@ -393,6 +414,18 @@ export async function handleApiRequest(
     }
   }
 
+  // Explicitly reject removed Games and Gift Card routes with 404
+  if (
+    path === '/api/games' ||
+    path.startsWith('/api/games/') ||
+    path === '/api/giftcards' ||
+    path.startsWith('/api/giftcards/') ||
+    path.startsWith('/api/admin/games/') ||
+    path.startsWith('/api/admin/giftcards/')
+  ) {
+    return jsonResponse({ ok: false, error: 'Feature removed.' }, 404, corsOrigin);
+  }
+
   // All remaining /api/* routes strictly require a verified Firebase ID Token (Guests blocked with 401)
   const authHeader = request.headers.get('Authorization');
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
@@ -460,18 +493,18 @@ export async function handleApiRequest(
 
     // 2. Dashboard Summary
     if (path === '/api/dashboard' && method === 'GET') {
-      const [rawWallet, rawTransactions, checkins, settings, adStatus, gamesSummary] = await Promise.all([
+      const [rawWallet, rawTransactions, checkins, settings, adStatus, tvRewardsSummary] = await Promise.all([
         db.getDoc('wallets', authUser.uid),
         db.queryByUser('wallet_transactions', 'userId', authUser.uid, 15),
         db.queryByUser('daily_checkins', 'userId', authUser.uid, 7),
         getGlobalSettings(db),
         getRewardVideoStatus(db, env, authUser.uid),
-        getGamesSummary(db, authUser.uid),
+        getTvRewardsSummary(db, authUser.uid),
       ]);
       const wallet = rawWallet ? normalizeWalletToV2(rawWallet, authUser.uid, getDhakaDate()) : null;
       const transactions = rawTransactions.map(normalizeTransactionToV2);
       return jsonResponse(
-        { ok: true, wallet, transactions, checkins, settings, adStatus, gamesSummary },
+        { ok: true, wallet, transactions, checkins, settings, adStatus, tvRewardsSummary },
         200,
         corsOrigin
       );
@@ -567,7 +600,7 @@ export async function handleApiRequest(
         {
           ok: true,
           ...result,
-          message: `Day ${result.streakCount} check-in complete! +${formatX100000(result.rewardPoints_x100000)} points.`,
+          message: `Daily login reward claimed! +${formatX100000(result.rewardPoints_x100000)} points.`,
         },
         200,
         corsOrigin
@@ -651,119 +684,100 @@ export async function handleApiRequest(
       return jsonResponse(res, 200, corsOrigin);
     }
 
-    // 8B. Games Session Lifecycle, Verification & Rewards Summary
-    if (path === '/api/games/session/start' && method === 'POST') {
-      const body = (await request.json().catch(() => ({}))) as { gameId?: string };
-      if (!body.gameId) {
-        return jsonResponse({ ok: false, error: 'Missing gameId.' }, 400, corsOrigin);
+    // 8B. Live TV Watch Rewards Session Lifecycle, Summary & History (Registered users only; 1 pt / 10 active min)
+    if (path === '/api/tv/session/start' && method === 'POST') {
+      const body = (await request.json().catch(() => ({}))) as {
+        channelId?: string;
+        deviceType?: TvDeviceType;
+      };
+      if (!body.channelId) {
+        return jsonResponse({ ok: false, error: 'Missing channelId.' }, 400, corsOrigin);
       }
-      const res = await startGameSession(db, authUser.uid, { gameId: body.gameId });
+      const res = await startTvViewingSession(db, authUser.uid, {
+        channelId: String(body.channelId),
+        deviceType: body.deviceType,
+      });
       return jsonResponse({ ok: true, ...res }, 200, corsOrigin);
     }
 
     if (
-      (path === '/api/games/session/event' ||
-        path === '/api/games/session/heartbeat' ||
-        path === '/api/games/session/pause' ||
-        path === '/api/games/session/resume' ||
-        path === '/api/games/session/end') &&
+      (path === '/api/tv/session/heartbeat' ||
+        path === '/api/tv/session/pause' ||
+        path === '/api/tv/session/resume' ||
+        path === '/api/tv/session/end') &&
       method === 'POST'
     ) {
       const body = (await request.json().catch(() => ({}))) as {
         sessionId?: string;
         sequence?: number;
         idempotencyKey?: string;
-        eventType?: 'move' | 'new_game' | 'win' | 'game_over' | 'heartbeat' | 'pause' | 'resume' | 'end';
-        boardChanged?: boolean;
-        scoreDelta?: number;
-        score?: number;
         isVisible?: boolean;
         isFocused?: boolean;
+        isPlaying?: boolean;
         isPaused?: boolean;
-        isGameOver?: boolean;
         isShowingAd?: boolean;
+        isBuffering?: boolean;
+        hasError?: boolean;
       };
-
       if (!body.sessionId || typeof body.sequence !== 'number') {
-        return jsonResponse({ ok: false, error: 'Invalid game session payload.' }, 400, corsOrigin);
+        return jsonResponse({ ok: false, error: 'Invalid Live TV session payload.' }, 400, corsOrigin);
       }
+      const eventType =
+        path === '/api/tv/session/pause'
+          ? 'pause'
+          : path === '/api/tv/session/resume'
+            ? 'resume'
+            : path === '/api/tv/session/end'
+              ? 'end'
+              : 'heartbeat';
 
-      const defaultEventType =
-        path === '/api/games/session/heartbeat'
-          ? 'heartbeat'
-          : path === '/api/games/session/pause'
-            ? 'pause'
-            : path === '/api/games/session/resume'
-              ? 'resume'
-              : path === '/api/games/session/end'
-                ? 'end'
-                : body.eventType || 'move';
-
-      const res = await processGameSlice(db, authUser.uid, {
+      const res = await processTvViewingSlice(db, authUser.uid, {
         sessionId: body.sessionId,
         sequence: body.sequence,
         idempotencyKey: body.idempotencyKey,
-        eventType: defaultEventType,
-        boardChanged: Boolean(body.boardChanged),
-        scoreDelta: Number(body.scoreDelta ?? 0),
-        score: Number(body.score ?? 0),
+        eventType,
         isVisible: body.isVisible !== false,
         isFocused: body.isFocused !== false,
-        isPaused: Boolean(body.isPaused) || path === '/api/games/session/pause',
-        isGameOver: Boolean(body.isGameOver),
+        isPlaying: body.isPlaying !== false && eventType !== 'pause',
+        isPaused: Boolean(body.isPaused) || eventType === 'pause',
         isShowingAd: Boolean(body.isShowingAd),
+        isBuffering: Boolean(body.isBuffering),
+        hasError: Boolean(body.hasError),
       });
-
       return jsonResponse({ ok: true, ...res }, 200, corsOrigin);
     }
 
-    if (path === '/api/games/rewards/summary' && method === 'GET') {
-      const summary = await getGamesSummary(db, authUser.uid);
-      return jsonResponse({ ok: true, ...summary }, 200, corsOrigin);
+    if (path === '/api/tv/rewards/summary' && method === 'GET') {
+      const summary = await getTvRewardsSummary(db, authUser.uid);
+      return jsonResponse({ ok: true, summary }, 200, corsOrigin);
     }
 
-    if (path === '/api/games/rewards/history' && method === 'GET') {
+    if (path === '/api/tv/rewards/history' && method === 'GET') {
       const limit = Math.min(50, Math.max(5, Number(url.searchParams.get('limit') || 25)));
       const [ledger, sessions] = await Promise.all([
-        db.queryByUser('game_reward_ledger', 'userId', authUser.uid, limit),
-        db.queryByUser('game_sessions', 'userId', authUser.uid, limit),
+        db.queryByUser('tvRewardLedger', 'userId', authUser.uid, limit),
+        db.queryByUser('tvViewingSessions', 'userId', authUser.uid, limit),
       ]);
       return jsonResponse({ ok: true, ledger, sessions }, 200, corsOrigin);
     }
 
-    if (path === '/api/games/bus-stand/progress' && method === 'GET') {
-      const progress = await getBusStandProgress(db, authUser.uid);
-      return jsonResponse({ ok: true, progress }, 200, corsOrigin);
-    }
-
-    if (path === '/api/games/bus-stand/progress/complete' && method === 'POST') {
-      const body = (await request.json().catch(() => ({}))) as {
-        level?: number;
-        moves?: number;
-        stars?: number;
-        score?: number;
-      };
-      const progress = await saveBusStandLevelCompletion(db, authUser.uid, {
-        level: Number(body.level),
-        moves: Number(body.moves),
-        stars: Number(body.stars),
-        score: Number(body.score ?? 0),
-      });
-      return jsonResponse({ ok: true, progress }, 200, corsOrigin);
-    }
-
-    // 9. Rewards Catalog & Redemptions
+    // 9. Rewards Catalog, Mobile Recharge (>= 10,000 pts) & Cash Withdrawal (>= 100,000 pts)
     if (path === '/api/rewards' && method === 'GET') {
       const settings = await getGlobalSettings(db);
       return jsonResponse({ ok: true, settings }, 200, corsOrigin);
     }
 
     if (path === '/api/redemptions' && method === 'GET') {
-      const [recharges, giftRedemptions] = await Promise.all([
+      const [recharges, withdrawals] = await Promise.all([
         db.queryByUser('recharge_requests', 'userId', authUser.uid, 20),
-        db.queryByUser('gift_card_redemptions', 'userId', authUser.uid, 20),
+        db.queryByUser('withdrawal_requests', 'userId', authUser.uid, 20),
       ]);
-      return jsonResponse({ ok: true, recharges, giftRedemptions }, 200, corsOrigin);
+      return jsonResponse({ ok: true, recharges, withdrawals }, 200, corsOrigin);
+    }
+
+    if (path === '/api/withdrawals' && method === 'GET') {
+      const withdrawals = await db.queryByUser('withdrawal_requests', 'userId', authUser.uid, 25);
+      return jsonResponse({ ok: true, withdrawals }, 200, corsOrigin);
     }
 
     if (path === '/api/redeem' && method === 'POST') {
@@ -777,135 +791,78 @@ export async function handleApiRequest(
         return jsonResponse({ ok: false, error: turnstileCheck.reason }, 403, corsOrigin);
       }
 
-      const body = (await request.json()) as {
-        kind: 'recharge' | 'gift_card';
+      const body = (await request.json().catch(() => ({}))) as {
+        kind?: string;
         operator?: string;
         phoneNumber?: string;
         amountBdt?: number;
-        giftCardId?: string;
+        idempotencyKey?: string;
       };
 
-      if (body.kind === 'recharge') {
-        if (!body.operator || !['Grameenphone', 'Robi', 'Banglalink', 'Airtel', 'Teletalk'].includes(body.operator)) {
-          return jsonResponse({ ok: false, error: 'Unsupported operator.' }, 400, corsOrigin);
-        }
-        if (!body.phoneNumber || !/^(\+?88)?01[3-9][0-9]{8}$/.test(body.phoneNumber)) {
-          return jsonResponse({ ok: false, error: 'Invalid Bangladesh phone number.' }, 400, corsOrigin);
-        }
-        const amountBdt = Number(body.amountBdt || 0);
-        if (amountBdt < 10 || amountBdt > 5000) {
-          return jsonResponse({ ok: false, error: 'Invalid recharge amount.' }, 400, corsOrigin);
-        }
-
-        const settings = await getGlobalSettings(db);
-        const pointsRequired_x100000 = bdtToRequiredPointsX100000(
-          amountBdt,
-          settings.conversionRateBdtPer100Pts
-        );
-        const requestId = `RCH_${authUser.uid.slice(0, 6)}_${Date.now()}`;
-
-        await applyAtomicWalletLedger(db, {
-          userId: authUser.uid,
-          type: 'REDEMPTION',
-          pointsDelta_x100000: -pointsRequired_x100000,
-          pendingDelta_x100000: pointsRequired_x100000,
-          source: 'mobile_recharge',
-          referenceId: requestId,
-          idempotencyKey: `rch_${requestId}`,
-          description: `${body.operator} ${amountBdt} BDT recharge (${body.phoneNumber})`,
-          status: 'pending',
-          metadata: {
-            kind: 'recharge',
-            operator: body.operator,
-            phoneNumber: body.phoneNumber,
-            amountBdt,
-          },
-          extraWrites: [
-            {
-              collection: 'recharge_requests',
-              docId: requestId,
-              mustNotExist: true,
-              data: {
-                requestId,
-                userId: authUser.uid,
-                operator: body.operator,
-                phoneNumber: body.phoneNumber,
-                amountBdt,
-                pointsRequired_x100000,
-                status: 'pending',
-                createdAt: new Date().toISOString(),
-              },
-            },
-          ],
-        });
-
-        return jsonResponse({ ok: true, requestId, message: 'Recharge request submitted as Pending.' }, 200, corsOrigin);
-      }
-
-      if (body.kind === 'gift_card' && body.giftCardId) {
-        const card = await db.getDoc('gift_cards', body.giftCardId);
-        if (!card || !card.active || Number(card.stockCount ?? 0) <= 0) {
-          return jsonResponse({ ok: false, error: 'Gift card unavailable or out of stock.' }, 400, corsOrigin);
-        }
-        const pointsRequired_x100000 = readPointsUnits(
-          card,
-          'pointsRequired_x100000',
-          'pointsRequired_x100'
-        );
-        const redemptionId = `GCR_${authUser.uid.slice(0, 6)}_${Date.now()}`;
-
-        await applyAtomicWalletLedger(db, {
-          userId: authUser.uid,
-          type: 'REDEMPTION',
-          pointsDelta_x100000: -pointsRequired_x100000,
-          pendingDelta_x100000: pointsRequired_x100000,
-          source: 'gift_card_redemption',
-          referenceId: redemptionId,
-          idempotencyKey: `gcr_${redemptionId}`,
-          description: `${card.title} (${card.valueLabel})`,
-          status: 'pending',
-          metadata: {
-            kind: 'gift_card',
-            giftCardId: body.giftCardId,
-            title: card.title,
-            valueLabel: card.valueLabel,
-          },
-          extraWrites: [
-            {
-              collection: 'gift_cards',
-              docId: body.giftCardId,
-              data: {
-                ...card,
-                pointsRequired_x100000,
-                stockCount: Number(card.stockCount) - 1,
-              },
-            },
-            {
-              collection: 'gift_card_redemptions',
-              docId: redemptionId,
-              mustNotExist: true,
-              data: {
-                redemptionId,
-                userId: authUser.uid,
-                giftCardId: body.giftCardId,
-                title: card.title,
-                valueLabel: card.valueLabel,
-                pointsRequired_x100000,
-                status: 'pending',
-                createdAt: new Date().toISOString(),
-              },
-            },
-          ],
-        });
-
+      if (body.kind && body.kind !== 'recharge') {
         return jsonResponse(
-          { ok: true, redemptionId, message: 'Gift card order queued for supplier fulfillment.' },
-          200,
+          { ok: false, error: 'Gift card redemptions have been removed. Use Mobile Recharge or Cash Withdrawal.' },
+          400,
           corsOrigin
         );
       }
 
-      return jsonResponse({ ok: false, error: 'Invalid redemption payload.' }, 400, corsOrigin);
+      const rechargeDoc = await requestMobileRecharge(db, authUser.uid, {
+        operator: String(body.operator || ''),
+        phoneNumber: String(body.phoneNumber || ''),
+        amountBdt: Number(body.amountBdt || 0),
+        idempotencyKey: body.idempotencyKey,
+      });
+
+      return jsonResponse(
+        {
+          ok: true,
+          requestId: rechargeDoc.requestId,
+          recharge: rechargeDoc,
+          message: 'Mobile recharge request submitted as Pending (manually processed by Admin).',
+        },
+        200,
+        corsOrigin
+      );
+    }
+
+    if (path === '/api/withdraw' && method === 'POST') {
+      const turnstileToken = request.headers.get('X-Turnstile-Token') || undefined;
+      const turnstileCheck = await verifyTurnstileToken(
+        turnstileToken,
+        request.headers.get('CF-Connecting-IP'),
+        env.TURNSTILE_SECRET_KEY
+      );
+      if (!turnstileCheck.ok) {
+        return jsonResponse({ ok: false, error: turnstileCheck.reason }, 403, corsOrigin);
+      }
+
+      const body = (await request.json().catch(() => ({}))) as {
+        methodId?: string;
+        accountNumber?: string;
+        pointsToRedeem?: number;
+        amountBdt?: number;
+        idempotencyKey?: string;
+      };
+
+      const withdrawalDoc = await requestCashWithdrawal(db, authUser.uid, {
+        methodId: String(body.methodId || ''),
+        accountNumber: String(body.accountNumber || ''),
+        pointsToRedeem: typeof body.pointsToRedeem === 'number' ? body.pointsToRedeem : undefined,
+        amountBdt: typeof body.amountBdt === 'number' ? body.amountBdt : undefined,
+        idempotencyKey: body.idempotencyKey,
+      });
+
+      return jsonResponse(
+        {
+          ok: true,
+          withdrawalId: withdrawalDoc.withdrawalId,
+          withdrawal: withdrawalDoc,
+          message: 'Cash withdrawal request submitted as Pending (manually verified by Admin).',
+        },
+        200,
+        corsOrigin
+      );
     }
 
     // --- Single-Owner Private Admin Routes (Strict Server-Side RBAC & Audit Logging) ---
@@ -960,12 +917,11 @@ export async function handleApiRequest(
       }
 
       if (path === '/api/admin/overview' && method === 'GET') {
-        const [users, recharges, giftCards, giftRedemptions, campaigns, auditLogs, notifications] =
+        const [users, recharges, withdrawals, campaigns, auditLogs, notifications] =
           await Promise.all([
             db.listCollection('users', 100),
             db.listCollection('recharge_requests', 100),
-            db.listCollection('gift_cards', 50),
-            db.listCollection('gift_card_redemptions', 100),
+            db.listCollection('withdrawal_requests', 100),
             db.listCollection('reward_campaigns', 50),
             db.queryPaginatedDesc('admin_audit_logs', 'createdAt', 50),
             db.queryPaginatedDesc('notifications', 'createdAt', 50),
@@ -978,13 +934,9 @@ export async function handleApiRequest(
               ...r,
               pointsRequired_x100000: readPointsUnits(r, 'pointsRequired_x100000', 'pointsRequired_x100'),
             })),
-            giftCards: giftCards.map((g) => ({
-              ...g,
-              pointsRequired_x100000: readPointsUnits(g, 'pointsRequired_x100000', 'pointsRequired_x100'),
-            })),
-            giftRedemptions: giftRedemptions.map((g) => ({
-              ...g,
-              pointsRequired_x100000: readPointsUnits(g, 'pointsRequired_x100000', 'pointsRequired_x100'),
+            withdrawals: withdrawals.map((w) => ({
+              ...w,
+              pointsRequired_x100000: readPointsUnits(w, 'pointsRequired_x100000', 'pointsRequired_x100'),
             })),
             campaigns,
             auditLogs,
@@ -996,7 +948,7 @@ export async function handleApiRequest(
       }
 
       if (path === '/api/admin/analytics' && method === 'GET') {
-        const [transactions, quizAttempts, adRecords, referrals, socialSubmissions, socialSnapshots, fraudAlerts] =
+        const [transactions, quizAttempts, adRecords, referrals, socialSubmissions, socialSnapshots, fraudAlerts, tvLedger] =
           await Promise.all([
             db.listCollection('wallet_transactions', 200),
             db.listCollection('quiz_attempts', 100),
@@ -1005,6 +957,7 @@ export async function handleApiRequest(
             db.listCollection('social_video_submissions', 100),
             db.listCollection('social_view_snapshots', 100),
             db.listCollection('fraud_alerts', 100),
+            db.listCollection('tvRewardLedger', 100),
           ]);
 
         const normalizedTransactions = transactions.map(normalizeTransactionToV2);
@@ -1014,6 +967,7 @@ export async function handleApiRequest(
           REFERRAL_REWARD: 0,
           SOCIAL_VIDEO_REWARD: 0,
           DAILY_CHECKIN: 0,
+          LIVE_TV_REWARD: 0,
           GAME_REWARD: 0,
           ADMIN_ADJUSTMENT: 0,
         };
@@ -1040,108 +994,11 @@ export async function handleApiRequest(
             socialSubmissions,
             socialSnapshots,
             fraudAlerts,
+            tvLedger,
           },
           200,
           corsOrigin
         );
-      }
-
-      if (path === '/api/admin/games/overview' && method === 'GET') {
-        const [settings, catalog, sessions, ledger] = await Promise.all([
-          getGameSettings(db),
-          getGamesCatalog(db),
-          db.queryPaginatedDesc('game_sessions', 'startedAt', 50),
-          db.queryPaginatedDesc('game_reward_ledger', 'createdAt', 50),
-        ]);
-        return jsonResponse({ ok: true, settings, catalog, sessions, ledger }, 200, corsOrigin);
-      }
-
-      if (path === '/api/admin/games/settings' && method === 'POST') {
-        if (!isFreshAdminSession(authUser)) {
-          return jsonResponse(
-            { ok: false, error: 'REAUTH_REQUIRED', message: 'Please re-authenticate before updating Games settings.' },
-            403,
-            corsOrigin
-          );
-        }
-        const body = (await request.json()) as Record<string, unknown>;
-        const current = await getGameSettings(db);
-        const rewardPerActiveMinute_x100000 = validateAdminIntegerSetting(
-          body.rewardPerActiveMinute_x100000 ?? current.rewardPerActiveMinute_x100000,
-          100,
-          1000000,
-          'rewardPerActiveMinute_x100000'
-        );
-        const dailyActiveLimitMinutes = validateAdminIntegerSetting(
-          body.dailyActiveLimitMinutes ?? current.dailyActiveLimitMinutes,
-          1,
-          1440,
-          'dailyActiveLimitMinutes'
-        );
-        const nextSettings = {
-          rewardEnabled: typeof body.rewardEnabled === 'boolean' ? body.rewardEnabled : current.rewardEnabled,
-          rewardPerActiveMinute_x100000,
-          dailyActiveLimitMinutes,
-          dailyActiveLimitSeconds: dailyActiveLimitMinutes * 60,
-          dailyMaxPoints_x100000: dailyActiveLimitMinutes * rewardPerActiveMinute_x100000,
-          advertisementEnabled:
-            typeof body.advertisementEnabled === 'boolean'
-              ? body.advertisementEnabled
-              : current.advertisementEnabled,
-          adProviderLabel: String(body.adProviderLabel || current.adProviderLabel),
-          updatedAt: new Date().toISOString(),
-        };
-
-        await db.setDoc('game_settings', 'global', nextSettings);
-        await writeAdminAuditLog(db, {
-          adminUid: authUser.uid,
-          action: 'UPDATE_GAME_SETTINGS',
-          targetPath: 'game_settings/global',
-          summary: `Updated Games settings (${formatX100000(rewardPerActiveMinute_x100000)} pts/min, ${dailyActiveLimitMinutes} min/day, ads=${nextSettings.advertisementEnabled})`,
-        });
-        return jsonResponse({ ok: true, settings: nextSettings, message: 'Games settings updated.' }, 200, corsOrigin);
-      }
-
-      if (path === '/api/admin/games/catalog' && method === 'POST') {
-        if (!isFreshAdminSession(authUser)) {
-          return jsonResponse(
-            { ok: false, error: 'REAUTH_REQUIRED', message: 'Please re-authenticate before editing the Games catalog.' },
-            403,
-            corsOrigin
-          );
-        }
-        const payload = (await request.json()) as Record<string, unknown>;
-        const gameId = String(payload.id || '').trim();
-        if (!gameId || !/^[a-zA-Z0-9_-]{3,64}$/.test(gameId)) {
-          return jsonResponse({ ok: false, error: 'Invalid game ID.' }, 400, corsOrigin);
-        }
-        const existingGame =
-          (await db.getDoc('games', gameId)) ||
-          DEFAULT_GAMES_CATALOG.find((g) => g.id === gameId) ||
-          null;
-        const updatedGame = {
-          ...(existingGame || {}),
-          id: gameId,
-          slug: String(payload.slug ?? existingGame?.slug ?? gameId),
-          title: String(payload.title ?? existingGame?.title ?? gameId),
-          titleBn: String(payload.titleBn ?? existingGame?.titleBn ?? payload.title ?? gameId),
-          category: String(payload.category ?? existingGame?.category ?? 'Arcade'),
-          categoryBn: String(payload.categoryBn ?? existingGame?.categoryBn ?? 'আর্কেড'),
-          description: String(payload.description ?? existingGame?.description ?? ''),
-          descriptionBn: String(payload.descriptionBn ?? existingGame?.descriptionBn ?? ''),
-          thumbnailUrl: String(payload.thumbnailUrl ?? existingGame?.thumbnailUrl ?? ''),
-          status: payload.status === 'playable' ? 'playable' : existingGame?.status === 'playable' && payload.status === undefined ? 'playable' : 'coming_soon',
-          active: typeof payload.active === 'boolean' ? payload.active : existingGame?.active ?? true,
-          sortOrder: Number(payload.sortOrder ?? existingGame?.sortOrder ?? 10),
-        };
-        await db.setDoc('games', gameId, updatedGame);
-        await writeAdminAuditLog(db, {
-          adminUid: authUser.uid,
-          action: 'UPSERT_GAME_CATALOG',
-          targetPath: `games/${gameId}`,
-          summary: `Updated game ${updatedGame.title} (status=${updatedGame.status}, active=${updatedGame.active})`,
-        });
-        return jsonResponse({ ok: true, game: updatedGame }, 200, corsOrigin);
       }
 
       if (path === '/api/admin/rewards/configure' && method === 'POST') {
@@ -1156,7 +1013,32 @@ export async function handleApiRequest(
         const current = await getGlobalSettings(db);
         const toggles = (body.campaignToggles as Partial<typeof current.campaignToggles> | undefined) || {};
 
+        const enabledRechargeOperators = Array.isArray(body.enabledRechargeOperators)
+          ? body.enabledRechargeOperators
+              .map((op) => String(op).trim())
+              .filter((op) => (SUPPORTED_BD_OPERATORS as readonly string[]).includes(op))
+          : current.enabledRechargeOperators;
+
+        const rawMethods = Array.isArray(body.withdrawalMethods)
+          ? (body.withdrawalMethods as Array<Record<string, unknown>>)
+          : current.withdrawalMethods;
+
+        const withdrawalMethods: WithdrawalMethodConfig[] = DEFAULT_WITHDRAWAL_METHODS.map((def) => {
+          const match = rawMethods.find((m) => String((m as Record<string, unknown>).id || '').toLowerCase() === def.id) as Record<string, unknown> | undefined;
+          if (!match) return { ...def };
+          const fee = Number(match.feeBdt ?? def.feeBdt);
+          return {
+            id: def.id,
+            label: String(match.label || def.label).slice(0, 32),
+            enabled: Boolean(match.enabled),
+            feeBdt: Number.isFinite(fee) && fee >= 0 && fee <= 100 ? Math.round(fee * 100) / 100 : def.feeBdt,
+            accountPlaceholder: String(match.accountPlaceholder || def.accountPlaceholder).slice(0, 32),
+            instructions: match.instructions ? String(match.instructions).slice(0, 200) : def.instructions,
+          };
+        });
+
         const validated = {
+          economyVersion: 3,
           quizPointsPerCorrect_x100000: validateAdminIntegerSetting(
             body.quizPointsPerCorrect_x100000 ?? current.quizPointsPerCorrect_x100000,
             100,
@@ -1207,28 +1089,36 @@ export async function handleApiRequest(
           ),
           checkinDailyPoints_x100000: validateAdminIntegerSetting(
             body.checkinDailyPoints_x100000 ?? current.checkinDailyPoints_x100000,
-            100000,
+            100,
             50000000,
             'checkinDailyPoints_x100000'
           ),
-          checkinWeeklyBonus_x100000: validateAdminIntegerSetting(
-            body.checkinWeeklyBonus_x100000 ?? current.checkinWeeklyBonus_x100000,
+          rechargeEnabled:
+            typeof body.rechargeEnabled === 'boolean' ? body.rechargeEnabled : current.rechargeEnabled,
+          minRechargePoints_x100000: validateAdminIntegerSetting(
+            body.minRechargePoints_x100000 ?? current.minRechargePoints_x100000,
+            MIN_RECHARGE_POINTS_X100000,
+            100000000000,
+            'minRechargePoints_x100000'
+          ),
+          enabledRechargeOperators,
+          withdrawalEnabled:
+            typeof body.withdrawalEnabled === 'boolean' ? body.withdrawalEnabled : current.withdrawalEnabled,
+          minWithdrawalPoints_x100000: validateAdminIntegerSetting(
+            body.minWithdrawalPoints_x100000 ?? current.minWithdrawalPoints_x100000,
+            MIN_WITHDRAWAL_POINTS_X100000,
+            100000000000,
+            'minWithdrawalPoints_x100000'
+          ),
+          withdrawalMethods,
+          quizAdEveryQuestions: validateAdminIntegerSetting(
+            body.quizAdEveryQuestions ?? current.quizAdEveryQuestions ?? 10,
             0,
-            200000000,
-            'checkinWeeklyBonus_x100000'
+            50,
+            'quizAdEveryQuestions'
           ),
-          checkinMonthlyBonus_x100000: validateAdminIntegerSetting(
-            body.checkinMonthlyBonus_x100000 ?? current.checkinMonthlyBonus_x100000,
-            0,
-            500000000,
-            'checkinMonthlyBonus_x100000'
-          ),
-          minRedemptionPoints_x100000: validateAdminIntegerSetting(
-            body.minRedemptionPoints_x100000 ?? 20000000,
-            100000,
-            10000000000,
-            'minRedemptionPoints_x100000'
-          ),
+          quizAdPlacement:
+            body.quizAdPlacement !== undefined ? body.quizAdPlacement : current.quizAdPlacement,
           dailyEarnCapPoints_x100000: validateAdminIntegerSetting(
             body.dailyEarnCapPoints_x100000 ?? 100000000,
             100000,
@@ -1251,7 +1141,6 @@ export async function handleApiRequest(
             checkin: typeof toggles.checkin === 'boolean' ? toggles.checkin : current.campaignToggles.checkin,
             referral: typeof toggles.referral === 'boolean' ? toggles.referral : current.campaignToggles.referral,
             social: typeof toggles.social === 'boolean' ? toggles.social : current.campaignToggles.social,
-            games: typeof toggles.games === 'boolean' ? toggles.games : current.campaignToggles.games,
           },
           ...(Array.isArray(body.socialPlatforms)
             ? { socialPlatforms: body.socialPlatforms }
@@ -1373,160 +1262,54 @@ export async function handleApiRequest(
       if (rechargeMatch && method === 'POST') {
         const reqId = rechargeMatch[1];
         const { status, reference, note } = (await request.json()) as {
-          status: 'completed' | 'rejected';
+          status: 'processing' | 'completed' | 'rejected';
           reference?: string;
           note?: string;
         };
-        if (status !== 'completed' && status !== 'rejected') {
-          return jsonResponse({ ok: false, error: 'Invalid status.' }, 400, corsOrigin);
-        }
-        const rDoc = await db.getDoc('recharge_requests', reqId);
-        if (!rDoc) return jsonResponse({ ok: false, error: 'Recharge request not found.' }, 404, corsOrigin);
-        if (rDoc.status !== 'pending') {
-          return jsonResponse({ ok: false, error: 'Recharge request has already been processed.' }, 409, corsOrigin);
-        }
-
-        const targetUid = String(rDoc.userId || '');
-        const pts_x100000 = readPointsUnits(rDoc, 'pointsRequired_x100000', 'pointsRequired_x100');
-        const nowIso = new Date().toISOString();
-        const rawWallet = targetUid ? await db.getDoc('wallets', targetUid) : null;
-        const wallet = rawWallet ? normalizeWalletToV2(rawWallet, targetUid, getDhakaDate()) : null;
-        const writes: Array<{ collection: string; docId: string; data: Record<string, unknown> }> = [
-          {
-            collection: 'recharge_requests',
-            docId: reqId,
-            data: {
-              ...rDoc,
-              pointsRequired_x100000: pts_x100000,
-              status,
-              providerReference: reference || `MAN-${Date.now().toString().slice(-5)}`,
-              adminNote: note || '',
-              processedAt: nowIso,
-            },
-          },
-        ];
-
-        if (wallet && targetUid && pts_x100000 > 0) {
-          writes.push({
-            collection: 'wallets',
-            docId: targetUid,
-            data: {
-              ...wallet,
-              pendingPoints_x100000: Math.max(0, Number(wallet.pendingPoints_x100000 ?? 0) - pts_x100000),
-              redeemedPoints_x100000:
-                status === 'completed'
-                  ? Number(wallet.redeemedPoints_x100000 ?? 0) + pts_x100000
-                  : Number(wallet.redeemedPoints_x100000 ?? 0),
-              availablePoints_x100000:
-                status === 'rejected'
-                  ? Number(wallet.availablePoints_x100000 ?? 0) + pts_x100000
-                  : Number(wallet.availablePoints_x100000 ?? 0),
-              precisionVersion: 2,
-              updatedAt: nowIso,
-            },
-          });
-        }
-
-        await db.commitAtomic(writes);
+        const updated = await processAdminRechargeStatus(db, authUser.uid, reqId, {
+          status,
+          reference,
+          note,
+        });
         await writeAdminAuditLog(db, {
           adminUid: authUser.uid,
-          action: status === 'completed' ? 'FULFILL_RECHARGE' : 'REJECT_RECHARGE',
+          action:
+            status === 'completed'
+              ? 'FULFILL_RECHARGE'
+              : status === 'processing'
+                ? 'PROCESS_RECHARGE'
+                : 'REJECT_RECHARGE',
           targetPath: `recharge_requests/${reqId}`,
           summary: `Marked recharge ${reqId} as ${status}`,
         });
-        return jsonResponse({ ok: true, status }, 200, corsOrigin);
+        return jsonResponse({ ok: true, status: updated.status, recharge: updated }, 200, corsOrigin);
       }
 
-      const giftCardMatch = path.match(/^\/api\/admin\/gift-cards\/([a-zA-Z0-9_-]+)$/);
-      if (giftCardMatch && method === 'POST') {
-        const giftCardId = giftCardMatch[1];
-        const { stockCount, pointsRequired_x100000, active } = (await request.json()) as {
-          stockCount: number;
-          pointsRequired_x100000: number;
-          active: boolean;
-        };
-        const existingCard = await db.getDoc('gift_cards', giftCardId);
-        if (!existingCard) {
-          return jsonResponse({ ok: false, error: 'Gift card not found.' }, 404, corsOrigin);
-        }
-        const safeStock = validateAdminIntegerSetting(stockCount, 0, 100000, 'stockCount');
-        const safePts = validateAdminIntegerSetting(pointsRequired_x100000, 100000, 10000000000, 'pointsRequired_x100000');
-        await db.setDoc('gift_cards', giftCardId, {
-          ...existingCard,
-          stockCount: safeStock,
-          pointsRequired_x100000: safePts,
-          active: Boolean(active),
-        });
-        await writeAdminAuditLog(db, {
-          adminUid: authUser.uid,
-          action: 'UPDATE_GIFT_CARD',
-          targetPath: `gift_cards/${giftCardId}`,
-          summary: `Updated stock=${safeStock}, required=${formatX100000(safePts)} pts, active=${Boolean(active)}`,
-        });
-        return jsonResponse({ ok: true }, 200, corsOrigin);
-      }
-
-      const giftRedemptionMatch = path.match(/^\/api\/admin\/gift-redemptions\/([a-zA-Z0-9_-]+)\/process$/);
-      if (giftRedemptionMatch && method === 'POST') {
-        const redemptionId = giftRedemptionMatch[1];
-        const { status, reference } = (await request.json()) as {
-          status: 'fulfilled' | 'rejected';
+      const withdrawalMatch = path.match(/^\/api\/admin\/withdrawals\/([a-zA-Z0-9_-]+)\/process$/);
+      if (withdrawalMatch && method === 'POST') {
+        const withdrawalId = withdrawalMatch[1];
+        const { status, reference, note } = (await request.json()) as {
+          status: 'processing' | 'completed' | 'rejected';
           reference?: string;
+          note?: string;
         };
-        if (status !== 'fulfilled' && status !== 'rejected') {
-          return jsonResponse({ ok: false, error: 'Invalid status.' }, 400, corsOrigin);
-        }
-        const gDoc = await db.getDoc('gift_card_redemptions', redemptionId);
-        if (!gDoc) return jsonResponse({ ok: false, error: 'Gift redemption not found.' }, 404, corsOrigin);
-        if (gDoc.status !== 'pending') {
-          return jsonResponse({ ok: false, error: 'Gift redemption already processed.' }, 409, corsOrigin);
-        }
-        const nowIso = new Date().toISOString();
-        const targetUid = String(gDoc.userId || '');
-        const pts_x100000 = readPointsUnits(gDoc, 'pointsRequired_x100000', 'pointsRequired_x100');
-        const rawWallet = targetUid ? await db.getDoc('wallets', targetUid) : null;
-        const wallet = rawWallet ? normalizeWalletToV2(rawWallet, targetUid, getDhakaDate()) : null;
-        const writes: Array<{ collection: string; docId: string; data: Record<string, unknown> }> = [
-          {
-            collection: 'gift_card_redemptions',
-            docId: redemptionId,
-            data: {
-              ...gDoc,
-              pointsRequired_x100000: pts_x100000,
-              status,
-              deliveryReference: reference || `SUP-${Date.now().toString().slice(-5)}`,
-              fulfilledAt: nowIso,
-            },
-          },
-        ];
-        if (wallet && targetUid && pts_x100000 > 0) {
-          writes.push({
-            collection: 'wallets',
-            docId: targetUid,
-            data: {
-              ...wallet,
-              pendingPoints_x100000: Math.max(0, Number(wallet.pendingPoints_x100000 ?? 0) - pts_x100000),
-              redeemedPoints_x100000:
-                status === 'fulfilled'
-                  ? Number(wallet.redeemedPoints_x100000 ?? 0) + pts_x100000
-                  : Number(wallet.redeemedPoints_x100000 ?? 0),
-              availablePoints_x100000:
-                status === 'rejected'
-                  ? Number(wallet.availablePoints_x100000 ?? 0) + pts_x100000
-                  : Number(wallet.availablePoints_x100000 ?? 0),
-              precisionVersion: 2,
-              updatedAt: nowIso,
-            },
-          });
-        }
-        await db.commitAtomic(writes);
+        const updated = await processAdminWithdrawalStatus(db, authUser.uid, withdrawalId, {
+          status,
+          reference,
+          note,
+        });
         await writeAdminAuditLog(db, {
           adminUid: authUser.uid,
-          action: status === 'fulfilled' ? 'FULFILL_GIFT_CARD' : 'REJECT_GIFT_CARD',
-          targetPath: `gift_card_redemptions/${redemptionId}`,
-          summary: `Marked gift redemption ${redemptionId} as ${status}`,
+          action:
+            status === 'completed'
+              ? 'FULFILL_WITHDRAWAL'
+              : status === 'processing'
+                ? 'PROCESS_WITHDRAWAL'
+                : 'REJECT_WITHDRAWAL',
+          targetPath: `withdrawal_requests/${withdrawalId}`,
+          summary: `Marked withdrawal ${withdrawalId} as ${status}`,
         });
-        return jsonResponse({ ok: true, status }, 200, corsOrigin);
+        return jsonResponse({ ok: true, status: updated.status, withdrawal: updated }, 200, corsOrigin);
       }
 
       const adjustMatch = path.match(/^\/api\/admin\/users\/([a-zA-Z0-9_-]+)\/adjust-points$/);
@@ -1680,9 +1463,7 @@ export async function handleApiRequest(
         const payload = (await request.json().catch(() => ({}))) as {
           categories?: Array<Record<string, unknown>>;
           challenges?: Array<Record<string, unknown> & { correctIndex?: number }>;
-          giftCards?: Array<Record<string, unknown>>;
           videos?: Array<Record<string, unknown>>;
-          games?: Array<Record<string, unknown>>;
           leaderboard?: Array<Record<string, unknown>>;
           settings?: Record<string, unknown>;
         };
@@ -1708,20 +1489,9 @@ export async function handleApiRequest(
             });
           }
         }
-        for (const gc of payload.giftCards || []) {
-          if (gc.id) await db.setDoc('gift_cards', String(gc.id), gc);
-        }
         for (const vid of payload.videos || []) {
           if (vid.id) await db.setDoc('video_campaigns', String(vid.id), { ...vid, createdAt: nowIso });
         }
-        const gamesToSeed = Array.isArray(payload.games) && payload.games.length > 0 ? payload.games : DEFAULT_GAMES_CATALOG;
-        for (const g of gamesToSeed) {
-          if (g.id) await db.setDoc('games', String(g.id), g);
-        }
-        await db.setDoc('game_settings', 'global', {
-          ...DEFAULT_GAME_SETTINGS,
-          updatedAt: nowIso,
-        });
         if (Array.isArray(payload.leaderboard)) {
           await db.setDoc('leaderboards', 'weekly', {
             period: 'weekly',
@@ -1732,6 +1502,7 @@ export async function handleApiRequest(
         await db.setDoc('app_settings', 'global', {
           ...CONFIRMED_DEFAULTS_X100000,
           ...(payload.settings || {}),
+          economyVersion: 3,
           conversionRateBdtPer100Pts: CONFIRMED_DEFAULTS_X100000.conversionRateBdtPer100Pts,
           conversionRateV2: true,
           precisionVersion: 2,
@@ -1741,7 +1512,7 @@ export async function handleApiRequest(
           adminUid: authUser.uid,
           action: 'SEED_CATALOG',
           targetPath: 'app_settings/global',
-          summary: 'Seeded initial Firestore catalog, Games catalog, and points_x100000 precision via Workers',
+          summary: 'Seeded initial Firestore catalog and points_x100000 economy v3 via Workers',
         });
         return jsonResponse({ ok: true, message: 'Firestore catalog seeded via Workers.' }, 200, corsOrigin);
       }
@@ -1812,7 +1583,7 @@ export async function handleApiRequest(
         return jsonResponse({ ok: true, ...verification }, 200, corsOrigin);
       }
 
-      if (path === '/api/admin/tv/settings' && method === 'PUT') {
+      if ((path === '/api/admin/tv/settings' || path === '/api/admin/tv/reward-settings') && method === 'PUT') {
         if (!isFreshAdminSession(authUser)) {
           return jsonResponse(
             { ok: false, error: 'REAUTH_REQUIRED', message: 'Please re-authenticate before updating Live TV settings.' },
@@ -1824,9 +1595,9 @@ export async function handleApiRequest(
         const settings = await updateTvGlobalSettings(db, body);
         await writeAdminAuditLog(db, {
           adminUid: authUser.uid,
-          action: 'UPDATE_TV_SETTINGS',
+          action: path === '/api/admin/tv/reward-settings' ? 'UPDATE_TV_REWARD_SETTINGS' : 'UPDATE_TV_SETTINGS',
           targetPath: 'tvSettings/global',
-          summary: `Updated Live TV settings (enabled=${settings.enabled}, maintenance=${settings.maintenanceMode})`,
+          summary: `Updated Live TV settings (enabled=${settings.enabled}, rewardEnabled=${settings.rewardEnabled}, dailyLimit=${settings.dailyActiveLimitMinutes}m)`,
         });
         return jsonResponse({ ok: true, settings }, 200, corsOrigin);
       }
@@ -1863,45 +1634,61 @@ export async function handleApiRequest(
 
     return jsonResponse({ ok: false, error: 'Route not found.' }, 404, corsOrigin);
   } catch (err) {
+    if (err instanceof FirebaseServiceAccountError) {
+      return jsonResponse({ ok: false, code: err.code, error: err.message }, err.httpStatus, corsOrigin);
+    }
     const message = err instanceof Error ? err.message : 'Internal server error.';
     const status =
-      message === 'INSUFFICIENT_POINTS' ||
-      message === 'ALREADY_EXISTS' ||
-      message === 'ALREADY_CHECKED_IN' ||
-      message === 'DUPLICATE_QUIZ_ATTEMPT' ||
-      message === 'DAILY_QUIZ_LIMIT_REACHED' ||
-      message === 'DAILY_AD_LIMIT_REACHED' ||
-      message === 'QUIZ_TIME_EXPIRED' ||
-      message === 'QUESTION_NOT_FOUND' ||
-      message === 'GAME_NOT_FOUND' ||
-      message === 'GAME_NOT_PLAYABLE' ||
-      message === 'GAME_SESSION_NOT_FOUND' ||
-      message === 'GAME_SESSION_ENDED' ||
-      message === 'STALE_GAME_EVENT' ||
-      message === 'INVALID_PUZZLE_LEVEL' ||
-      message === 'INVALID_PUZZLE_PAYLOAD' ||
-      message === 'INVALID_REFERRAL_CODE' ||
-      message === 'REFERRAL_CODE_NOT_FOUND' ||
-      message === 'REFERRAL_ALREADY_BOUND' ||
-      message === 'SELF_REFERRAL_NOT_ALLOWED' ||
-      message === 'REFERRAL_LOOP_DETECTED' ||
-      message === 'INVALID_SOCIAL_URL' ||
-      message === 'INVALID_YOUTUBE_ID' ||
-      message === 'UNSUPPORTED_SOCIAL_URL' ||
-      message === 'DUPLICATE_SOCIAL_VIDEO' ||
-      message === 'VIEW_REGRESSION_DETECTED' ||
-      message === 'CAMPAIGN_DISABLED' ||
-      message === 'UNAUTHORIZED_IPTV_PLAYLIST_REJECTED' ||
-      message === 'MISSING_TV_AUTHORIZED_STREAM_URL' ||
       message === 'TV_CHANNEL_NOT_FOUND' ||
-      message.startsWith('INVALID_TV_') ||
-      message.startsWith('INVALID_SETTING_')
-        ? message === 'TV_CHANNEL_NOT_FOUND'
-          ? 404
-          : 400
-        : message === 'ACCOUNT_SUSPENDED' || message === 'FORBIDDEN' || message === 'LOCKED_PUZZLE_LEVEL'
-          ? 403
-          : 500;
+      message === 'TV_SESSION_NOT_FOUND' ||
+      message === 'RECHARGE_NOT_FOUND' ||
+      message === 'WITHDRAWAL_NOT_FOUND'
+        ? 404
+        : message === 'ALREADY_PROCESSED' ||
+            message === 'DUPLICATE_RECHARGE_REQUEST' ||
+            message === 'DUPLICATE_WITHDRAWAL_REQUEST'
+          ? 409
+          : message === 'ACCOUNT_SUSPENDED' || message === 'FORBIDDEN'
+            ? 403
+            : message === 'INSUFFICIENT_POINTS' ||
+                message === 'ALREADY_EXISTS' ||
+                message === 'ALREADY_CHECKED_IN' ||
+                message === 'DUPLICATE_QUIZ_ATTEMPT' ||
+                message === 'DAILY_QUIZ_LIMIT_REACHED' ||
+                message === 'DAILY_AD_LIMIT_REACHED' ||
+                message === 'QUIZ_TIME_EXPIRED' ||
+                message === 'QUESTION_NOT_FOUND' ||
+                message === 'TV_SESSION_ENDED' ||
+                message === 'STALE_TV_SESSION_EVENT' ||
+                message === 'RECHARGE_DISABLED' ||
+                message === 'UNSUPPORTED_OPERATOR' ||
+                message === 'INVALID_PHONE_NUMBER' ||
+                message === 'INVALID_RECHARGE_AMOUNT' ||
+                message === 'MIN_RECHARGE_NOT_MET' ||
+                message === 'INVALID_REDEMPTION_STATUS' ||
+                message === 'WITHDRAWAL_DISABLED' ||
+                message === 'WITHDRAWAL_METHOD_UNAVAILABLE' ||
+                message === 'INVALID_ACCOUNT_NUMBER' ||
+                message === 'INVALID_WITHDRAWAL_AMOUNT' ||
+                message === 'MIN_WITHDRAWAL_NOT_MET' ||
+                message === 'INVALID_WITHDRAWAL_STATUS' ||
+                message === 'INVALID_REFERRAL_CODE' ||
+                message === 'REFERRAL_CODE_NOT_FOUND' ||
+                message === 'REFERRAL_ALREADY_BOUND' ||
+                message === 'SELF_REFERRAL_NOT_ALLOWED' ||
+                message === 'REFERRAL_LOOP_DETECTED' ||
+                message === 'INVALID_SOCIAL_URL' ||
+                message === 'INVALID_YOUTUBE_ID' ||
+                message === 'UNSUPPORTED_SOCIAL_URL' ||
+                message === 'DUPLICATE_SOCIAL_VIDEO' ||
+                message === 'VIEW_REGRESSION_DETECTED' ||
+                message === 'CAMPAIGN_DISABLED' ||
+                message === 'UNAUTHORIZED_IPTV_PLAYLIST_REJECTED' ||
+                message === 'MISSING_TV_AUTHORIZED_STREAM_URL' ||
+                message.startsWith('INVALID_TV_') ||
+                message.startsWith('INVALID_SETTING_')
+              ? 400
+              : 500;
     return jsonResponse({ ok: false, error: message }, status, corsOrigin);
   }
 }

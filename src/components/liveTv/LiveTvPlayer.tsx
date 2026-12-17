@@ -66,10 +66,21 @@ export function buildYoutubeEmbedSrc(rawUrl: string): string | null {
   }
 }
 
+export interface LiveTvPlayerPlaybackState {
+  isPlaying: boolean;
+  isPaused: boolean;
+  isBuffering: boolean;
+  hasError: boolean;
+  isExternalOnly: boolean;
+  isMuted: boolean;
+  isFullscreen: boolean;
+}
+
 interface LiveTvPlayerProps {
   channel: LiveTvChannel | null;
   tvRemoteMode?: boolean;
   onPlaybackEvent?: (eventType: 'view' | 'playback_error' | 'retry', errorReason?: string) => void;
+  onPlaybackStateChange?: (state: LiveTvPlayerPlaybackState) => void;
   fullscreenToggleRef?: React.MutableRefObject<(() => void) | null>;
   playPauseToggleRef?: React.MutableRefObject<(() => void) | null>;
 }
@@ -78,6 +89,7 @@ export const LiveTvPlayer: React.FC<LiveTvPlayerProps> = ({
   channel,
   tvRemoteMode = false,
   onPlaybackEvent,
+  onPlaybackStateChange,
   fullscreenToggleRef,
   playPauseToggleRef,
 }) => {
@@ -95,6 +107,48 @@ export const LiveTvPlayer: React.FC<LiveTvPlayerProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   const viewLoggedKeyRef = useRef<string>('');
+
+  useEffect(() => {
+    const isExternal = !channel || channel.streamType === 'external_only';
+    const hasErr = Boolean(errorMsg);
+    const activePlay = Boolean(channel && !isExternal && !hasErr && !loading && isPlaying);
+    onPlaybackStateChange?.({
+      isPlaying: activePlay,
+      isPaused: !isPlaying,
+      isBuffering: loading,
+      hasError: hasErr,
+      isExternalOnly: isExternal,
+      isMuted,
+      isFullscreen,
+    });
+  }, [channel, errorMsg, loading, isPlaying, isMuted, isFullscreen, onPlaybackStateChange]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    const onPlay = () => {
+      setIsPlaying(true);
+      setLoading(false);
+    };
+    const onPause = () => setIsPlaying(false);
+    const onWaiting = () => setLoading(true);
+    const onPlaying = () => {
+      setLoading(false);
+      setIsPlaying(true);
+    };
+    video.addEventListener('play', onPlay);
+    video.addEventListener('pause', onPause);
+    video.addEventListener('waiting', onWaiting);
+    video.addEventListener('stalled', onWaiting);
+    video.addEventListener('playing', onPlaying);
+    return () => {
+      video.removeEventListener('play', onPlay);
+      video.removeEventListener('pause', onPause);
+      video.removeEventListener('waiting', onWaiting);
+      video.removeEventListener('stalled', onWaiting);
+      video.removeEventListener('playing', onPlaying);
+    };
+  }, [channel?.id]);
 
   const handleToggleFullscreen = useCallback(async () => {
     const el = stageRef.current;

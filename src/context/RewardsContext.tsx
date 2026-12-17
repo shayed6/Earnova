@@ -38,24 +38,18 @@ import {
   AppMode,
   getAccessPermissions,
 } from '../lib/accessControl';
-import { GameSlicePayload, GameSliceResponse, workersApi } from '../services/workersApi';
+import { TvSlicePayload, TvSliceResponse, workersApi } from '../services/workersApi';
 import { useLanguage } from './LanguageContext';
 import {
   AdminAuditLog,
   AdRewardRecord,
   AdStatusSummary,
   AppSettings,
-  BusStandProgress,
+  CashWithdrawalRequest,
   DailyCheckin,
   FraudAlert,
-  GameCatalogItem,
-  GameRewardLedgerEntry,
-  GameSessionRecord,
-  GameSettings,
-  GameUserProgress,
-  GiftCardProduct,
-  GiftCardRedemption,
   LeaderboardEntry,
+  LiveTvDeviceType,
   NotificationItem,
   PublicVideoCampaign,
   QuizAttempt,
@@ -68,20 +62,20 @@ import {
   SocialVideoSubmission,
   SocialViewSnapshot,
   TelecomOperator,
+  TvRewardLedgerEntry,
+  TvRewardSummary,
+  TvViewingSession,
   UserProfile,
   Wallet,
   WalletTransaction,
+  WithdrawalMethodConfig,
 } from '../types/rewards';
-import { EMPTY_BUS_STAND_PROGRESS } from '../games/busStand/busStandEngine';
 import {
-  EMPTY_GAME_PROGRESS,
+  EMPTY_TV_REWARD_SUMMARY,
   EMPTY_WALLET,
   getDhakaDateString,
   INITIAL_APP_SETTINGS,
   INITIAL_CAMPAIGNS,
-  INITIAL_GAME_SETTINGS,
-  INITIAL_GAMES_CATALOG,
-  INITIAL_GIFT_CARDS,
   INITIAL_LEADERBOARD,
   INITIAL_PUBLIC_VIDEOS,
   INITIAL_QUIZ_CATEGORIES,
@@ -90,9 +84,6 @@ import {
   SANDBOX_AUDIT_LOGS,
   SANDBOX_CHECKINS,
   SANDBOX_FRAUD_ALERTS,
-  SANDBOX_GAME_LEDGER,
-  SANDBOX_GAME_PROGRESS,
-  SANDBOX_GIFT_REDEMPTIONS,
   SANDBOX_NOTIFICATIONS,
   SANDBOX_QUIZ_ATTEMPTS,
   SANDBOX_RECHARGES,
@@ -100,14 +91,18 @@ import {
   SANDBOX_SOCIAL_SNAPSHOTS,
   SANDBOX_SOCIAL_VIDEOS,
   SANDBOX_TRANSACTIONS,
+  SANDBOX_TV_LEDGER,
+  SANDBOX_TV_REWARD_SUMMARY,
   SANDBOX_USER,
   SANDBOX_WALLET,
+  SANDBOX_WITHDRAWALS,
 } from '../data/mockSandbox';
 import {
   bdtToRequiredPointsX100000,
-  calculateGameMinuteRewards,
+  calculateLiveTvBlockRewards,
   CONFIRMED_REWARDS_X100000,
   formatPointsX100000,
+  pointsX100000ToBdt,
   readPointsUnits,
   resolveEffectiveBdtPer100Pts,
 } from '../utils/points';
@@ -159,15 +154,11 @@ interface RewardsContextValue {
   socialSnapshots: SocialViewSnapshot[];
   adRewardRecords: AdRewardRecord[];
   adStatus: AdStatusSummary;
-  gamesCatalog: GameCatalogItem[];
-  gameSettings: GameSettings;
-  gameProgress: GameUserProgress;
-  gameLedger: GameRewardLedgerEntry[];
-  busStandProgress: BusStandProgress;
-  adminGameSessions: GameSessionRecord[];
+  tvRewardsSummary: TvRewardSummary;
+  tvRewardLedger: TvRewardLedgerEntry[];
+  tvViewingSessions: TvViewingSession[];
   recharges: RechargeRequest[];
-  giftCards: GiftCardProduct[];
-  giftRedemptions: GiftCardRedemption[];
+  withdrawals: CashWithdrawalRequest[];
   campaigns: RewardCampaign[];
   fraudAlerts: FraudAlert[];
   notifications: NotificationItem[];
@@ -223,36 +214,42 @@ interface RewardsContextValue {
     seenKeys?: string[];
   }) => Promise<{ items: SocialVideoSubmission[]; hasMore: boolean; nextCursor: string | null }>;
 
-  // Games Actions
-  refreshGamesSummary: () => Promise<void>;
-  refreshBusStandProgress: () => Promise<void>;
-  completeBusStandLevel: (payload: {
-    level: number;
-    moves: number;
-    stars: 1 | 2 | 3;
-    score: number;
-  }) => Promise<void>;
-  startGameSession: (
-    gameId: string
-  ) => Promise<{ ok: boolean; session?: GameSessionRecord; rewardsActive?: boolean; message?: string }>;
-  sendGameSlice: (
-    action: 'event' | 'heartbeat' | 'pause' | 'resume' | 'end',
-    payload: GameSlicePayload
-  ) => Promise<(GameSliceResponse & { ok: true }) | { ok: false; message: string }>;
+  // Live TV Watch Rewards Actions
+  refreshTvRewardsSummary: () => Promise<void>;
+  startTvWatchSession: (
+    channelId: string,
+    deviceType?: LiveTvDeviceType
+  ) => Promise<{ ok: boolean; session?: TvViewingSession; summary?: TvRewardSummary; message?: string }>;
+  sendTvWatchSlice: (
+    action: 'heartbeat' | 'pause' | 'resume' | 'end',
+    payload: TvSlicePayload
+  ) => Promise<(TvSliceResponse & { ok: true }) | { ok: false; message: string }>;
 
+  // Redemptions
   requestMobileRecharge: (operator: TelecomOperator, phoneNumber: string, amountBdt: number) => Promise<ActionResult>;
-  requestGiftCardRedemption: (giftCardId: string) => Promise<ActionResult>;
+  requestCashWithdrawal: (payload: {
+    methodId: 'bkash' | 'nagad';
+    accountNumber: string;
+    pointsToRedeem: number;
+  }) => Promise<ActionResult>;
   markNotificationRead: (notificationId: string) => Promise<void>;
 
   // Admin Actions
   adminSaveSettings: (next: AppSettings) => Promise<ActionResult>;
-  adminUpdateGameSettings: (next: Partial<GameSettings>) => Promise<ActionResult>;
-  adminUpsertGameCatalog: (game: Partial<GameCatalogItem> & { id: string }) => Promise<ActionResult>;
   adminAddQuizChallenge: (challenge: Omit<QuizChallenge, 'id'> & { correctIndex: number }) => Promise<ActionResult>;
   adminDeleteQuizChallenge: (questionId: string) => Promise<ActionResult>;
-  adminProcessRecharge: (requestId: string, status: 'completed' | 'rejected', reference?: string, note?: string) => Promise<ActionResult>;
-  adminProcessGiftRedemption: (redemptionId: string, status: 'fulfilled' | 'rejected', reference?: string) => Promise<ActionResult>;
-  adminUpdateGiftCardStock: (giftCardId: string, stockCount: number, pointsRequired_x100000: number, active: boolean) => Promise<ActionResult>;
+  adminProcessRecharge: (
+    requestId: string,
+    status: 'processing' | 'completed' | 'rejected',
+    reference?: string,
+    note?: string
+  ) => Promise<ActionResult>;
+  adminProcessWithdrawal: (
+    withdrawalId: string,
+    status: 'processing' | 'completed' | 'rejected',
+    reference?: string,
+    note?: string
+  ) => Promise<ActionResult>;
   adminAdjustUserPoints: (targetUid: string, deltaPoints_x100000: number, reason: string) => Promise<ActionResult>;
   adminUpdateUserStatus: (targetUid: string, status: 'active' | 'suspended' | 'flagged') => Promise<ActionResult>;
   adminResolveFraudAlert: (alertId: string, status: 'resolved' | 'dismissed') => Promise<ActionResult>;
@@ -279,14 +276,55 @@ function normalizeSettings(raw?: Record<string, unknown> | Partial<AppSettings>)
     return val > 0 || (r[v2Key] !== undefined && Number(r[v2Key]) === 0) ? val : fallback;
   };
   const toggles = (r.campaignToggles as Partial<AppSettings['campaignToggles']> | undefined) || {};
+  const economyVersion = Number(r.economyVersion ?? 0);
+
+  let quizPts = getSettingVal(
+    'quizPointsPerCorrect_x100000',
+    'quizPointsPerCorrect_x100',
+    INITIAL_APP_SETTINGS.quizPointsPerCorrect_x100000
+  );
+  if (economyVersion < 3 && quizPts === 5000) {
+    quizPts = INITIAL_APP_SETTINGS.quizPointsPerCorrect_x100000;
+  }
+
+  let checkinPts = getSettingVal(
+    'checkinDailyPoints_x100000',
+    'checkinDailyPoints_x100',
+    INITIAL_APP_SETTINGS.checkinDailyPoints_x100000
+  );
+  if (economyVersion < 3 && (checkinPts === 1500000 || checkinPts === 5000)) {
+    checkinPts = INITIAL_APP_SETTINGS.checkinDailyPoints_x100000;
+  }
+
+  const rawMethods = Array.isArray(r.withdrawalMethods)
+    ? (r.withdrawalMethods as WithdrawalMethodConfig[])
+    : INITIAL_APP_SETTINGS.withdrawalMethods;
+
+  const withdrawalMethods: WithdrawalMethodConfig[] = INITIAL_APP_SETTINGS.withdrawalMethods.map((def) => {
+    const match = rawMethods.find((m) => m.id === def.id);
+    return match ? { ...def, ...match } : { ...def };
+  });
+
+  const enabledRechargeOperators = Array.isArray(r.enabledRechargeOperators)
+    ? (r.enabledRechargeOperators.filter((op) =>
+        ['Grameenphone', 'Robi', 'Banglalink', 'Airtel', 'Teletalk'].includes(String(op))
+      ) as TelecomOperator[])
+    : [...INITIAL_APP_SETTINGS.enabledRechargeOperators];
+
+  const minRecharge = Math.max(
+    CONFIRMED_REWARDS_X100000.RECHARGE_MIN_POINTS,
+    Number(r.minRechargePoints_x100000 ?? INITIAL_APP_SETTINGS.minRechargePoints_x100000)
+  );
+  const minWithdrawal = Math.max(
+    CONFIRMED_REWARDS_X100000.WITHDRAWAL_MIN_POINTS,
+    Number(r.minWithdrawalPoints_x100000 ?? INITIAL_APP_SETTINGS.minWithdrawalPoints_x100000)
+  );
+
   return {
     ...INITIAL_APP_SETTINGS,
     ...(raw as Partial<AppSettings>),
-    minRedemptionPoints_x100000: getSettingVal(
-      'minRedemptionPoints_x100000',
-      'minRedemptionPoints_x100',
-      INITIAL_APP_SETTINGS.minRedemptionPoints_x100000
-    ),
+    economyVersion: Math.max(3, economyVersion || 3),
+    minRedemptionPoints_x100000: minRecharge,
     maxDailyRedemptionPoints_x100000: getSettingVal(
       'maxDailyRedemptionPoints_x100000',
       'maxDailyRedemptionPoints_x100',
@@ -297,11 +335,7 @@ function normalizeSettings(raw?: Record<string, unknown> | Partial<AppSettings>)
       'dailyEarnCapPoints_x100',
       INITIAL_APP_SETTINGS.dailyEarnCapPoints_x100000
     ),
-    quizPointsPerCorrect_x100000: getSettingVal(
-      'quizPointsPerCorrect_x100000',
-      'quizPointsPerCorrect_x100',
-      INITIAL_APP_SETTINGS.quizPointsPerCorrect_x100000
-    ),
+    quizPointsPerCorrect_x100000: quizPts,
     adPointsPerCompletion_x100000: getSettingVal(
       'adPointsPerCompletion_x100000',
       'adPointsPerCompletion_x100',
@@ -312,21 +346,17 @@ function normalizeSettings(raw?: Record<string, unknown> | Partial<AppSettings>)
       'adDailyMaxPoints_x100',
       INITIAL_APP_SETTINGS.adDailyMaxPoints_x100000
     ),
-    checkinDailyPoints_x100000: getSettingVal(
-      'checkinDailyPoints_x100000',
-      'checkinDailyPoints_x100',
-      INITIAL_APP_SETTINGS.checkinDailyPoints_x100000
-    ),
-    checkinWeeklyBonus_x100000: getSettingVal(
-      'checkinWeeklyBonus_x100000',
-      'checkinWeeklyBonus_x100',
-      INITIAL_APP_SETTINGS.checkinWeeklyBonus_x100000
-    ),
-    checkinMonthlyBonus_x100000: getSettingVal(
-      'checkinMonthlyBonus_x100000',
-      'checkinMonthlyBonus_x100',
-      INITIAL_APP_SETTINGS.checkinMonthlyBonus_x100000
-    ),
+    checkinDailyPoints_x100000: checkinPts,
+    rechargeEnabled: r.rechargeEnabled !== false,
+    minRechargePoints_x100000: minRecharge,
+    enabledRechargeOperators,
+    withdrawalEnabled: r.withdrawalEnabled !== false,
+    minWithdrawalPoints_x100000: minWithdrawal,
+    withdrawalMethods,
+    quizAdEveryQuestions: Number.isFinite(Number(r.quizAdEveryQuestions))
+      ? Math.max(0, Math.trunc(Number(r.quizAdEveryQuestions)))
+      : INITIAL_APP_SETTINGS.quizAdEveryQuestions,
+    quizAdPlacement: (r.quizAdPlacement as AppSettings['quizAdPlacement']) ?? null,
     referralRewardPoints_x100000: getSettingVal(
       'referralRewardPoints_x100000',
       'referralRewardPoints_x100',
@@ -347,33 +377,14 @@ function normalizeSettings(raw?: Record<string, unknown> | Partial<AppSettings>)
       r.conversionRateV2
     ),
     campaignToggles: {
-      ...INITIAL_APP_SETTINGS.campaignToggles,
-      ...toggles,
+      quiz: toggles.quiz !== false,
+      ads: toggles.ads !== false,
+      checkin: toggles.checkin !== false,
+      referral: toggles.referral !== false,
+      social: toggles.social !== false,
     },
     socialPlatforms:
       (raw as Partial<AppSettings>)?.socialPlatforms || INITIAL_APP_SETTINGS.socialPlatforms,
-  };
-}
-
-function normalizeGameSettings(raw?: Partial<GameSettings> | null): GameSettings {
-  if (!raw) return { ...INITIAL_GAME_SETTINGS };
-  const rewardPerActiveMinute_x100000 = Math.max(
-    0,
-    Math.trunc(Number(raw.rewardPerActiveMinute_x100000 ?? CONFIRMED_REWARDS_X100000.GAME_PER_ACTIVE_MINUTE))
-  );
-  const dailyActiveLimitMinutes = Math.max(
-    1,
-    Math.trunc(Number(raw.dailyActiveLimitMinutes ?? CONFIRMED_REWARDS_X100000.GAME_DAILY_ACTIVE_MINUTES_LIMIT))
-  );
-  return {
-    rewardEnabled: raw.rewardEnabled !== false,
-    rewardPerActiveMinute_x100000,
-    dailyActiveLimitMinutes,
-    dailyActiveLimitSeconds: dailyActiveLimitMinutes * 60,
-    dailyMaxPoints_x100000: dailyActiveLimitMinutes * rewardPerActiveMinute_x100000,
-    advertisementEnabled: raw.advertisementEnabled === true,
-    adProviderLabel: raw.adProviderLabel || INITIAL_GAME_SETTINGS.adProviderLabel,
-    updatedAt: raw.updatedAt || INITIAL_GAME_SETTINGS.updatedAt,
   };
 }
 
@@ -402,22 +413,17 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const [adRewardRecords, setAdRewardRecords] = useState<AdRewardRecord[]>([]);
   const [remoteAdStatus, setRemoteAdStatus] = useState<AdStatusSummary | null>(null);
 
-  // Games Arcade State
-  const [gamesCatalog, setGamesCatalog] = useState<GameCatalogItem[]>(INITIAL_GAMES_CATALOG);
-  const [gameSettings, setGameSettings] = useState<GameSettings>(INITIAL_GAME_SETTINGS);
-  const [gameProgress, setGameProgress] = useState<GameUserProgress>(EMPTY_GAME_PROGRESS);
-  const [gameLedger, setGameLedger] = useState<GameRewardLedgerEntry[]>([]);
-  const [busStandProgress, setBusStandProgress] = useState<BusStandProgress>(EMPTY_BUS_STAND_PROGRESS);
-  const [adminGameSessions, setAdminGameSessions] = useState<GameSessionRecord[]>([]);
-  const sandboxGameStateRef = useRef<{
-    session: GameSessionRecord | null;
-    lastAccountedMs: number;
-    lastInteractionMs: number;
-  }>({ session: null, lastAccountedMs: 0, lastInteractionMs: 0 });
+  // Live TV Watch Rewards State
+  const [tvRewardsSummary, setTvRewardsSummary] = useState<TvRewardSummary>(EMPTY_TV_REWARD_SUMMARY);
+  const [tvRewardLedger, setTvRewardLedger] = useState<TvRewardLedgerEntry[]>([]);
+  const [tvViewingSessions, setTvViewingSessions] = useState<TvViewingSession[]>([]);
+  const sandboxTvStateRef = useRef<{
+    session: TvViewingSession | null;
+    lastSliceAtMs: number;
+  }>({ session: null, lastSliceAtMs: 0 });
 
   const [recharges, setRecharges] = useState<RechargeRequest[]>([]);
-  const [giftCards, setGiftCards] = useState<GiftCardProduct[]>(INITIAL_GIFT_CARDS);
-  const [giftRedemptions, setGiftRedemptions] = useState<GiftCardRedemption[]>([]);
+  const [withdrawals, setWithdrawals] = useState<CashWithdrawalRequest[]>([]);
   const [campaigns, setCampaigns] = useState<RewardCampaign[]>(INITIAL_CAMPAIGNS);
   const [fraudAlerts, setFraudAlerts] = useState<FraudAlert[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
@@ -483,7 +489,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       REFERRAL_REWARD: 0,
       SOCIAL_VIDEO_REWARD: 0,
       DAILY_CHECKIN: 0,
-      GAME_REWARD: 0,
+      LIVE_TV_REWARD: 0,
       ADMIN_ADJUSTMENT: 0,
     };
     let totalIssuedPoints_x100000 = 0;
@@ -504,8 +510,32 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (raw.includes('QUOTA') || raw.includes('Quota exceeded')) {
         return t.errors.quotaExceeded;
       }
+      if (raw.includes('ALREADY_CHECKED_IN')) {
+        return 'Already claimed today (Asia/Dhaka).';
+      }
+      if (
+        raw.includes('FIREBASE_SA_NOT_CONFIGURED') ||
+        raw.includes('FIREBASE_SA_CLIENT_EMAIL and FIREBASE_SA_PRIVATE_KEY')
+      ) {
+        return 'Server configuration required: Set FIREBASE_SA_CLIENT_EMAIL and FIREBASE_SA_PRIVATE_KEY in Cloudflare Workers Secrets (earnova).';
+      }
       if (raw.includes('DUPLICATE_QUIZ_ATTEMPT') || raw.includes('ALREADY_EXISTS')) {
         return t.errors.duplicateQuiz;
+      }
+      if (raw.includes('DUPLICATE_RECHARGE_REQUEST')) {
+        return 'Duplicate mobile recharge request detected. Your previous request is already in progress.';
+      }
+      if (raw.includes('DUPLICATE_WITHDRAWAL_REQUEST')) {
+        return 'Duplicate cash withdrawal request detected. Your previous request is already in progress.';
+      }
+      if (raw.includes('WITHDRAWAL_METHOD_UNAVAILABLE')) {
+        return 'Selected cash withdrawal method is currently disabled or pending Admin configuration.';
+      }
+      if (raw.includes('MIN_RECHARGE_NOT_MET')) {
+        return 'Minimum mobile recharge requires at least 10,000 points (BDT 50.00).';
+      }
+      if (raw.includes('MIN_WITHDRAWAL_NOT_MET')) {
+        return 'Minimum cash withdrawal requires at least 100,000 points (BDT 500.00).';
       }
       if (raw.includes('DAILY_AD_LIMIT_REACHED')) {
         return 'Daily Reward Video cap reached (max 5 videos / 25 pts per Asia/Dhaka day).';
@@ -551,14 +581,13 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setSocialSnapshots([]);
     setAdRewardRecords([]);
     setRemoteAdStatus(null);
-    setGameProgress({ ...EMPTY_GAME_PROGRESS, dhakaDate: getDhakaDateString() });
-    setGameLedger([]);
-    setBusStandProgress({ ...EMPTY_BUS_STAND_PROGRESS });
-    setAdminGameSessions([]);
-    sandboxGameStateRef.current = { session: null, lastAccountedMs: 0, lastInteractionMs: 0 };
+    setTvRewardsSummary({ ...EMPTY_TV_REWARD_SUMMARY, dhakaDate: getDhakaDateString() });
+    setTvRewardLedger([]);
+    setTvViewingSessions([]);
+    sandboxTvStateRef.current = { session: null, lastSliceAtMs: 0 };
     setRemoteAnalytics(null);
     setRecharges([]);
-    setGiftRedemptions([]);
+    setWithdrawals([]);
     setFraudAlerts([]);
     setNotifications([]);
     setAuditLogs([]);
@@ -569,18 +598,20 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const loadPublicCatalog = useCallback(async () => {
     try {
-      const [catSnap, chalSnap, giftSnap, vidSnap, settingsSnap, lbSnap, gamesSnap, gameSettingsSnap] =
+      const [catSnap, chalSnap, vidSnap, settingsSnap, lbSnap] =
         await Promise.all([
           getDocs(query(collection(db, 'quiz_categories'), where('active', '==', true), limit(20))),
           getDocs(query(collection(db, 'quiz_challenges'), where('active', '==', true), limit(60))),
-          getDocs(query(collection(db, 'gift_cards'), where('active', '==', true), limit(20))),
           getDocs(query(collection(db, 'video_campaigns'), where('active', '==', true), limit(24))),
           getDoc(doc(db, 'app_settings', 'global')),
           getDoc(doc(db, 'leaderboards', 'weekly')),
-          getDocs(query(collection(db, 'games'), where('active', '==', true), limit(24))),
-          getDoc(doc(db, 'game_settings', 'global')),
         ]);
 
+      let normalizedSettings = INITIAL_APP_SETTINGS;
+      if (settingsSnap.exists()) {
+        normalizedSettings = normalizeSettings(settingsSnap.data() as Record<string, unknown>);
+        setSettings(normalizedSettings);
+      }
       if (!catSnap.empty) {
         setCategories(catSnap.docs.map((d) => d.data() as QuizCategory));
       }
@@ -588,35 +619,19 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         setChallenges(
           chalSnap.docs.map((d) => {
             const raw = d.data() as Record<string, unknown>;
+            const customOverride = raw.customPointsOverride === true;
+            const rawPts = readPointsUnits(raw, 'points_x100000', 'points_x100');
             return {
               ...(raw as unknown as QuizChallenge),
-              points_x100000:
-                readPointsUnits(raw, 'points_x100000', 'points_x100') ||
-                CONFIRMED_REWARDS_X100000.QUIZ_CORRECT,
-            };
-          })
-        );
-      }
-      if (!giftSnap.empty) {
-        setGiftCards(
-          giftSnap.docs.map((d) => {
-            const raw = d.data() as Record<string, unknown>;
-            return {
-              ...(raw as unknown as GiftCardProduct),
-              pointsRequired_x100000: readPointsUnits(
-                raw,
-                'pointsRequired_x100000',
-                'pointsRequired_x100'
-              ),
+              points_x100000: customOverride && rawPts > 0
+                ? rawPts
+                : normalizedSettings.quizPointsPerCorrect_x100000,
             };
           })
         );
       }
       if (!vidSnap.empty) {
         setPublicVideos(vidSnap.docs.map((d) => d.data() as PublicVideoCampaign));
-      }
-      if (settingsSnap.exists()) {
-        setSettings(normalizeSettings(settingsSnap.data() as Record<string, unknown>));
       }
       if (lbSnap.exists()) {
         const entries = lbSnap.data()?.entries;
@@ -632,37 +647,8 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
           );
         }
       }
-      if (!gamesSnap.empty) {
-        const byId = new Map<string, GameCatalogItem>();
-        for (const d of gamesSnap.docs) {
-          const item = d.data() as GameCatalogItem;
-          if (item.id) byId.set(item.id, item);
-        }
-        for (const def of INITIAL_GAMES_CATALOG) {
-          if (def.status === 'playable' && !byId.has(def.id)) {
-            byId.set(def.id, def);
-          }
-        }
-        const items = Array.from(byId.values()).sort((a, b) => (a.sortOrder ?? 99) - (b.sortOrder ?? 99));
-        setGamesCatalog(items);
-      }
-      if (gameSettingsSnap.exists()) {
-        setGameSettings(normalizeGameSettings(gameSettingsSnap.data() as Partial<GameSettings>));
-      }
     } catch {
       // Fallback to initial public catalog constants until Admin seeds Firestore
-    }
-
-    try {
-      const publicGames = await workersApi.fetchGamesCatalog();
-      if (Array.isArray(publicGames.games) && publicGames.games.length > 0) {
-        setGamesCatalog(publicGames.games);
-      }
-      if (publicGames.settings) {
-        setGameSettings(normalizeGameSettings(publicGames.settings));
-      }
-    } catch {
-      // Workers optional when mounted standalone
     }
   }, []);
 
@@ -682,30 +668,12 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     setSocialSnapshots([...SANDBOX_SOCIAL_SNAPSHOTS]);
     setAdRewardRecords([...SANDBOX_AD_RECORDS]);
     setRemoteAdStatus(null);
-    setGamesCatalog([...INITIAL_GAMES_CATALOG]);
-    setGameSettings({ ...INITIAL_GAME_SETTINGS });
-    setGameProgress({ ...SANDBOX_GAME_PROGRESS });
-    setGameLedger([...SANDBOX_GAME_LEDGER]);
-    try {
-      const savedBus = localStorage.getItem('rewardly_sandbox_bus_stand_progress');
-      if (savedBus) {
-        const parsed = JSON.parse(savedBus) as BusStandProgress;
-        if (typeof parsed?.unlockedLevel === 'number' && parsed?.completedLevels) {
-          setBusStandProgress(parsed);
-        } else {
-          setBusStandProgress({ ...EMPTY_BUS_STAND_PROGRESS });
-        }
-      } else {
-        setBusStandProgress({ ...EMPTY_BUS_STAND_PROGRESS });
-      }
-    } catch {
-      setBusStandProgress({ ...EMPTY_BUS_STAND_PROGRESS });
-    }
-    setAdminGameSessions([]);
+    setTvRewardsSummary({ ...SANDBOX_TV_REWARD_SUMMARY });
+    setTvRewardLedger([...SANDBOX_TV_LEDGER]);
+    setTvViewingSessions([]);
     setRemoteAnalytics(null);
     setRecharges([...SANDBOX_RECHARGES]);
-    setGiftCards([...INITIAL_GIFT_CARDS]);
-    setGiftRedemptions([...SANDBOX_GIFT_REDEMPTIONS]);
+    setWithdrawals([...SANDBOX_WITHDRAWALS]);
     setCampaigns([...INITIAL_CAMPAIGNS]);
     setFraudAlerts([...SANDBOX_FRAUD_ALERTS]);
     setNotifications([...SANDBOX_NOTIFICATIONS]);
@@ -913,7 +881,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
 
       try {
-        const [attemptsSnap, checkinsSnap, refSnap, myRefSnap, subSnap, rchSnap, giftRedSnap, adSnap] =
+        const [attemptsSnap, checkinsSnap, refSnap, myRefSnap, subSnap, rchSnap, wdrSnap, adSnap] =
           await Promise.all([
             getDocs(query(collection(db, 'quiz_attempts'), where('userId', '==', uid), orderBy('createdAt', 'desc'), limit(25))),
             getDocs(query(collection(db, 'daily_checkins'), where('userId', '==', uid), orderBy('createdAt', 'desc'), limit(14))),
@@ -921,7 +889,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
             getDoc(doc(db, 'referrals', uid)),
             getDocs(query(collection(db, 'social_video_submissions'), where('userId', '==', uid), orderBy('createdAt', 'desc'), limit(20))),
             getDocs(query(collection(db, 'recharge_requests'), where('userId', '==', uid), orderBy('createdAt', 'desc'), limit(20))),
-            getDocs(query(collection(db, 'gift_card_redemptions'), where('userId', '==', uid), orderBy('createdAt', 'desc'), limit(20))),
+            getDocs(query(collection(db, 'withdrawal_requests'), where('userId', '==', uid), orderBy('createdAt', 'desc'), limit(20))),
             getDocs(query(collection(db, 'ad_reward_records'), where('userId', '==', uid), orderBy('createdAt', 'desc'), limit(20))),
           ]);
 
@@ -944,6 +912,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
             return {
               ...(data as unknown as DailyCheckin),
               checkinId: String(data.checkinId || d.id),
+              bonusType: 'daily',
               rewardPoints_x100000: readPointsUnits(data, 'rewardPoints_x100000', 'rewardPoints_x100'),
               createdAt:
                 (data.createdAt as { toDate?: () => Date } | undefined)?.toDate?.()?.toISOString?.() ||
@@ -1020,12 +989,12 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
             };
           })
         );
-        setGiftRedemptions(
-          giftRedSnap.docs.map((d) => {
+        setWithdrawals(
+          wdrSnap.docs.map((d) => {
             const data = d.data() as Record<string, unknown>;
             return {
-              ...(data as unknown as GiftCardRedemption),
-              redemptionId: String(data.redemptionId || d.id),
+              ...(data as unknown as CashWithdrawalRequest),
+              withdrawalId: String(data.withdrawalId || d.id),
               pointsRequired_x100000: readPointsUnits(data, 'pointsRequired_x100000', 'pointsRequired_x100'),
               createdAt:
                 (data.createdAt as { toDate?: () => Date } | undefined)?.toDate?.()?.toISOString?.() ||
@@ -1053,10 +1022,10 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
 
       try {
-        const [remoteStatus, gamesSummary, busProgressRes] = await Promise.all([
+        const [remoteStatus, tvSummaryRes, tvHistoryRes] = await Promise.all([
           workersApi.getAdStatus(),
-          workersApi.fetchGamesRewardsSummary(),
-          workersApi.fetchBusStandProgress().catch(() => null),
+          workersApi.getTvRewardsSummary().catch(() => null),
+          workersApi.getTvRewardsHistory(20).catch(() => null),
         ]);
         setRemoteAdStatus({
           completedToday: remoteStatus.videosCompletedToday,
@@ -1071,12 +1040,12 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
           providerName: settings.adProviderName,
           campaignEnabled: remoteStatus.campaignEnabled,
         });
-        setGameSettings(normalizeGameSettings(gamesSummary.settings));
-        setGameProgress(gamesSummary.progress);
-        setGamesCatalog(gamesSummary.games);
-        setGameLedger(gamesSummary.recentLedger);
-        if (busProgressRes?.progress) {
-          setBusStandProgress(busProgressRes.progress);
+        if (tvSummaryRes?.summary) {
+          setTvRewardsSummary(tvSummaryRes.summary);
+        }
+        if (tvHistoryRes) {
+          setTvRewardLedger(tvHistoryRes.ledger || []);
+          setTvViewingSessions(tvHistoryRes.sessions || []);
         }
       } catch {
         // Workers optional when mounted separately
@@ -1086,10 +1055,9 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       if (profileData?.isAdmin) {
         try {
-          const [analytics, overview, gamesOverview] = await Promise.all([
+          const [analytics, overview] = await Promise.all([
             workersApi.getAdminAnalytics(),
             workersApi.getAdminOverview(),
-            workersApi.adminGetGamesOverview().catch(() => null),
           ]);
           setRemoteAnalytics({
             totalIssuedPoints_x100000: analytics.totalIssuedPoints_x100000,
@@ -1101,12 +1069,8 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
           setSocialVideos(analytics.socialSubmissions);
           setSocialSnapshots(analytics.socialSnapshots);
           setFraudAlerts(analytics.fraudAlerts);
-
-          if (gamesOverview) {
-            setGameSettings(normalizeGameSettings(gamesOverview.settings));
-            setGamesCatalog(gamesOverview.catalog);
-            setAdminGameSessions(gamesOverview.sessions);
-            setGameLedger(gamesOverview.ledger);
+          if (Array.isArray(analytics.tvLedger)) {
+            setTvRewardLedger(analytics.tvLedger);
           }
 
           setAdminUsersList(
@@ -1128,11 +1092,11 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
               updatedAt: String(u.updatedAt || ''),
             }))
           );
-          if (Array.isArray(overview.recharges) && overview.recharges.length > 0) {
-            setRecharges(overview.recharges as unknown as RechargeRequest[]);
+          if (Array.isArray(overview.recharges)) {
+            setRecharges(overview.recharges);
           }
-          if (Array.isArray(overview.giftRedemptions) && overview.giftRedemptions.length > 0) {
-            setGiftRedemptions(overview.giftRedemptions as unknown as GiftCardRedemption[]);
+          if (Array.isArray(overview.withdrawals)) {
+            setWithdrawals(overview.withdrawals);
           }
           if (Array.isArray(overview.auditLogs)) {
             setAuditLogs(overview.auditLogs as unknown as AdminAuditLog[]);
@@ -1266,7 +1230,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     } catch (err: unknown) {
       const raw = err instanceof Error ? err.message : 'Login failed.';
       const friendly = raw.includes('operation-not-allowed')
-        ? 'Email/Password sign-in is not yet enabled in Firebase Console -> Authentication -> Sign-in method. Enable Email/Password there or use Google Sign-In.'
+        ? 'Email/Password sign-in is not yet enabled in Firebase Console -> Authentication -> Sign-in method.'
         : mapServerError(raw);
       setLastError(friendly);
       return { ok: false, message: friendly };
@@ -1293,7 +1257,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     } catch (err: unknown) {
       const raw = err instanceof Error ? err.message : 'Registration failed.';
       const friendly = raw.includes('operation-not-allowed')
-        ? 'Email/Password registration requires enabling Email/Password in Firebase Console -> Authentication -> Sign-in method. Google Sign-In is ready right now.'
+        ? 'Email/Password registration requires enabling Email/Password in Firebase Console -> Authentication -> Sign-in method.'
         : mapServerError(raw);
       setLastError(friendly);
       return { ok: false, message: friendly };
@@ -1352,7 +1316,6 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   };
 
-  // Guest Entertainment Quiz Check (Zero Points, Zero Wallet/Ledger Writes)
   const checkGuestQuizAnswer = async (
     questionId: string,
     selectedIndex: number,
@@ -1466,7 +1429,10 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       }
 
       const isCorrect = challenge.correctIndex === selectedIndex;
-      const awarded_x100000 = isCorrect ? challenge.points_x100000 : 0;
+      const effectivePts = challenge.customPointsOverride
+        ? challenge.points_x100000
+        : settings.quizPointsPerCorrect_x100000;
+      const awarded_x100000 = isCorrect ? effectivePts : 0;
       const attemptId = `qa_${Date.now()}`;
       const attempt: QuizAttempt = {
         attemptId,
@@ -1526,11 +1492,11 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const claimDailyCheckin = async (): Promise<ActionResult> => {
     if (!user || mode === 'guest') {
-      requireAuthOrPrompt('/checkin', 'Daily Check-in');
+      requireAuthOrPrompt('/checkin', 'Daily Login Reward');
       return { ok: false, message: t.errors.unauthorized };
     }
     if (!settings.campaignToggles.checkin) {
-      return { ok: false, message: 'Daily Check-in campaign is currently disabled by Admin.' };
+      return { ok: false, message: 'Daily Login campaign is currently disabled by Admin.' };
     }
     setBusyAction('checkin');
     try {
@@ -1547,18 +1513,10 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       const todayDhaka = getDhakaDateString();
       if (checkins.some((c) => c.dhakaDate === todayDhaka)) {
-        return { ok: false, message: 'Already checked in today (Asia/Dhaka).' };
+        return { ok: false, message: 'Already claimed today (Asia/Dhaka).' };
       }
       const nextStreak = (checkins[0]?.streakCount ?? 0) + 1;
-      let bonusType: DailyCheckin['bonusType'] = 'daily';
-      let reward_x100000 = settings.checkinDailyPoints_x100000;
-      if (nextStreak % 30 === 0) {
-        bonusType = 'monthly';
-        reward_x100000 += settings.checkinMonthlyBonus_x100000;
-      } else if (nextStreak % 7 === 0) {
-        bonusType = 'weekly';
-        reward_x100000 += settings.checkinWeeklyBonus_x100000;
-      }
+      const reward_x100000 = settings.checkinDailyPoints_x100000;
 
       const record: DailyCheckin = {
         checkinId: `chk_${Date.now()}`,
@@ -1566,7 +1524,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         dhakaDate: todayDhaka,
         streakCount: nextStreak,
         rewardPoints_x100000: reward_x100000,
-        bonusType,
+        bonusType: 'daily',
         createdAt: new Date().toISOString(),
       };
       setCheckins((prev) => [record, ...prev]);
@@ -1588,7 +1546,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
           source: 'daily_checkin',
           referenceId: record.checkinId,
           idempotencyKey: `checkin_${user.uid}_${todayDhaka}`,
-          description: `Daily Check-in (Streak Day ${nextStreak} · Asia/Dhaka)`,
+          description: `Daily Login Reward (+${formatPointsX100000(reward_x100000)} pts · Asia/Dhaka)`,
           metadata: { streakCount: nextStreak, dhakaDate: todayDhaka },
           createdAt: new Date().toISOString(),
         },
@@ -1596,7 +1554,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       ]);
       return {
         ok: true,
-        message: `Day ${nextStreak} check-in complete! +${formatPointsX100000(reward_x100000)} points.`,
+        message: `Daily login reward claimed! +${formatPointsX100000(reward_x100000)} points.`,
       };
     } finally {
       setBusyAction(null);
@@ -1929,163 +1887,80 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   };
 
-  // --- Games Arcade Actions ---
-  const refreshGamesSummary = useCallback(async () => {
+  // --- Live TV Watch Rewards ---
+  const refreshTvRewardsSummary = useCallback(async () => {
     if (mode !== 'firebase' || !auth.currentUser) return;
     try {
-      const summary = await workersApi.fetchGamesRewardsSummary();
-      setGameSettings(normalizeGameSettings(summary.settings));
-      setGameProgress(summary.progress);
-      setGamesCatalog(summary.games);
-      setGameLedger(summary.recentLedger);
-    } catch {
-      // Ignore transient offline errors
-    }
-  }, [mode]);
-
-  const refreshBusStandProgress = useCallback(async () => {
-    if (mode !== 'firebase' || !auth.currentUser) return;
-    try {
-      const res = await workersApi.fetchBusStandProgress();
-      setBusStandProgress(res.progress);
-    } catch {
-      // Ignore transient offline errors
-    }
-  }, [mode]);
-
-  const completeBusStandLevel = useCallback(
-    async (payload: { level: number; moves: number; stars: 1 | 2 | 3; score: number }) => {
-      if (mode === 'firebase' && auth.currentUser) {
-        try {
-          const res = await workersApi.completeBusStandLevel(payload);
-          setBusStandProgress(res.progress);
-          return;
-        } catch {
-          // Do not spoof completion if locked/rejected by backend
-          return;
-        }
+      const [sumRes, histRes] = await Promise.all([
+        workersApi.getTvRewardsSummary(),
+        workersApi.getTvRewardsHistory(20).catch(() => null),
+      ]);
+      setTvRewardsSummary(sumRes.summary);
+      if (histRes) {
+        setTvRewardLedger(histRes.ledger || []);
+        setTvViewingSessions(histRes.sessions || []);
       }
+    } catch {
+      // Ignore transient offline errors
+    }
+  }, [mode]);
 
-      setBusStandProgress((prev) => {
-        const key = String(payload.level);
-        if (payload.level > prev.unlockedLevel && !prev.completedLevels[key]) {
-          return prev;
-        }
-        const nowIso = new Date().toISOString();
-        const existing = prev.completedLevels[key];
-        const next: BusStandProgress = {
-          unlockedLevel: Math.min(30, Math.max(prev.unlockedLevel, payload.level + 1)),
-          completedLevels: {
-            ...prev.completedLevels,
-            [key]: {
-              level: payload.level,
-              stars: Math.max(existing?.stars ?? 1, payload.stars) as 1 | 2 | 3,
-              bestMoves: existing ? Math.min(existing.bestMoves, payload.moves) : payload.moves,
-              bestScore: Math.max(existing?.bestScore ?? 0, payload.score),
-              completedAt: nowIso,
-            },
-          },
-          updatedAt: nowIso,
-        };
-        if (mode === 'sandbox') {
-          try {
-            localStorage.setItem('rewardly_sandbox_bus_stand_progress', JSON.stringify(next));
-          } catch {
-            // Ignore storage quota errors
-          }
-        }
-        return next;
-      });
-    },
-    [mode]
-  );
-
-  const startGameSession = useCallback(
+  const startTvWatchSession = useCallback(
     async (
-      gameId: string
-    ): Promise<{ ok: boolean; session?: GameSessionRecord; rewardsActive?: boolean; message?: string }> => {
+      channelId: string,
+      deviceType: LiveTvDeviceType = 'desktop'
+    ): Promise<{ ok: boolean; session?: TvViewingSession; summary?: TvRewardSummary; message?: string }> => {
       if (mode === 'guest' || !user) {
-        // Guests play 2048 freely in the browser without creating server reward sessions.
-        return { ok: false, rewardsActive: false, message: t.games.guestPlayNote };
+        return { ok: false, message: t.liveTv.guestWatchRewardsNote };
       }
-
       if (mode === 'firebase') {
         try {
-          const res = await workersApi.startGameSession(gameId);
-          setGameSettings(normalizeGameSettings(res.settings));
-          setGameProgress(res.progress);
-          return {
-            ok: true,
-            session: res.session,
-            rewardsActive: res.rewardsActive,
-          };
+          const res = await workersApi.startTvSession(channelId, deviceType);
+          setTvRewardsSummary(res.summary);
+          return { ok: true, session: res.session, summary: res.summary };
         } catch (err: unknown) {
           return {
             ok: false,
-            message: mapServerError(err instanceof Error ? err.message : 'Unable to start game session.'),
+            message: mapServerError(err instanceof Error ? err.message : 'Unable to start Live TV watch session.'),
           };
         }
       }
 
-      // Sandbox Mode Session Simulation
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
-      const dhakaDate = getDhakaDateString();
-      const session: GameSessionRecord = {
-        sessionId: `gsess_sandbox_${nowMs}`,
+      const session: TvViewingSession = {
+        sessionId: `tvsess_sandbox_${nowMs}`,
         userId: user.uid,
-        gameId,
+        channelId,
+        channelName: channelId,
+        deviceType,
         status: 'active',
-        dhakaDate,
+        dhakaDate: getDhakaDateString(),
         startedAt: nowIso,
-        lastInteractionAt: nowIso,
-        lastHeartbeatAt: nowIso,
         lastSequence: 0,
-        verifiedActiveSeconds: 0,
-        awardedMinutes: 0,
-        awardedPoints_x100000: 0,
-        bestScore: 0,
-        moveCount: 0,
-      };
-      sandboxGameStateRef.current = {
-        session,
-        lastAccountedMs: nowMs,
-        lastInteractionMs: nowMs,
-      };
-      setGameProgress((prev) => ({
-        ...prev,
-        dhakaDate,
-        activeSessionId: session.sessionId,
+        eligibleSeconds: 0,
+        pointsEarned_x100000: 0,
         updatedAt: nowIso,
-      }));
-      return {
-        ok: true,
-        session,
-        rewardsActive: settings.campaignToggles.games && gameSettings.rewardEnabled,
       };
+      sandboxTvStateRef.current = { session, lastSliceAtMs: nowMs };
+      return { ok: true, session, summary: tvRewardsSummary };
     },
-    [gameSettings.rewardEnabled, mapServerError, mode, settings.campaignToggles.games, t.games.guestPlayNote, user]
+    [mapServerError, mode, t.liveTv.guestWatchRewardsNote, tvRewardsSummary, user]
   );
 
-  const sendGameSlice = useCallback(
+  const sendTvWatchSlice = useCallback(
     async (
-      action: 'event' | 'heartbeat' | 'pause' | 'resume' | 'end',
-      payload: GameSlicePayload
-    ): Promise<(GameSliceResponse & { ok: true }) | { ok: false; message: string }> => {
+      action: 'heartbeat' | 'pause' | 'resume' | 'end',
+      payload: TvSlicePayload
+    ): Promise<(TvSliceResponse & { ok: true }) | { ok: false; message: string }> => {
       if (mode === 'guest' || !user) {
-        return { ok: false, message: t.games.guestPlayNote };
+        return { ok: false, message: t.liveTv.guestWatchRewardsNote };
       }
 
       if (mode === 'firebase') {
         try {
-          let res: GameSliceResponse;
-          if (action === 'heartbeat') res = await workersApi.sendGameHeartbeat(payload);
-          else if (action === 'pause') res = await workersApi.pauseGameSession(payload);
-          else if (action === 'resume') res = await workersApi.resumeGameSession(payload);
-          else if (action === 'end') res = await workersApi.endGameSession(payload);
-          else res = await workersApi.sendGameEvent(payload);
-
-          setGameProgress(res.progress);
+          const res = await workersApi.sendTvSessionSlice(action, payload);
+          setTvRewardsSummary(res.summary);
           if (res.pointsAwarded_x100000 > 0) {
             setWallet((w) => ({
               ...w,
@@ -2095,92 +1970,77 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
               todayEarnedPoints_x100000: w.todayEarnedPoints_x100000 + res.pointsAwarded_x100000,
               updatedAt: new Date().toISOString(),
             }));
-            refreshGamesSummary().catch(() => undefined);
+            refreshTvRewardsSummary().catch(() => undefined);
           }
           return { ok: true, ...res };
         } catch (err: unknown) {
           return {
             ok: false,
-            message: mapServerError(err instanceof Error ? err.message : 'Unable to sync game activity.'),
+            message: mapServerError(err instanceof Error ? err.message : 'Unable to sync Live TV activity.'),
           };
         }
       }
 
-      // Sandbox Mode Verification Simulation
-      const sb = sandboxGameStateRef.current;
+      const sb = sandboxTvStateRef.current;
       if (!sb.session || sb.session.sessionId !== payload.sessionId) {
-        return { ok: false, message: 'Sandbox game session expired.' };
+        return { ok: false, message: 'Sandbox Live TV session expired.' };
       }
+
       const nowMs = Date.now();
       const nowIso = new Date(nowMs).toISOString();
-      const rawElapsedSec = Math.max(0, Math.floor((nowMs - sb.lastAccountedMs) / 1000));
-      const genuineMove = payload.eventType === 'move' && payload.boardChanged === true && !payload.isPaused && !payload.isGameOver;
-      const rewardsActive = settings.campaignToggles.games && gameSettings.rewardEnabled;
-      const isPlayable =
-        rewardsActive &&
-        (sb.session.status === 'active' || action === 'resume') &&
+      const rawElapsed = Math.max(0, Math.floor((nowMs - sb.lastSliceAtMs) / 1000));
+      const cappedElapsed = Math.min(rawElapsed, 30);
+      const isEligible =
+        action !== 'pause' &&
         payload.isVisible &&
         payload.isFocused &&
+        payload.isPlaying &&
         !payload.isPaused &&
-        !payload.isGameOver &&
-        !payload.isShowingAd;
+        !payload.isShowingAd &&
+        !payload.isBuffering &&
+        !payload.hasError &&
+        tvRewardsSummary.rewardEnabled &&
+        tvRewardsSummary.dailyActiveLimitMinutes > 0;
 
-      let eligibleSec = 0;
-      let idlePaused = false;
-      if (isPlayable && rawElapsedSec > 0 && !gameProgress.dailyCapReached) {
-        if (genuineMove) {
-          eligibleSec = Math.min(rawElapsedSec, 25);
-        } else if (action !== 'event' || payload.eventType !== 'move') {
-          if (nowMs - sb.lastInteractionMs <= 35000) {
-            eligibleSec = Math.min(rawElapsedSec, 25);
-          } else {
-            idlePaused = true;
-          }
-        }
-      }
-
-      const calc = calculateGameMinuteRewards({
-        previousRemainderSeconds: gameProgress.remainderSeconds,
-        deltaActiveSeconds: eligibleSec,
-        minutesAwardedToday: gameProgress.minutesAwardedToday,
-        pointsAwardedToday_x100000: gameProgress.pointsAwardedToday_x100000,
-        activeSecondsToday: gameProgress.activeSecondsToday,
-        dailyMinutesLimit: gameSettings.dailyActiveLimitMinutes,
-        rewardPerMinute_x100000: gameSettings.rewardPerActiveMinute_x100000,
+      const calc = calculateLiveTvBlockRewards({
+        previousRemainderSeconds: tvRewardsSummary.remainderSeconds,
+        deltaActiveSeconds: isEligible ? cappedElapsed : 0,
+        blocksAwardedToday: tvRewardsSummary.blocksAwardedToday,
+        pointsAwardedToday_x100000: tvRewardsSummary.pointsAwardedToday_x100000,
+        activeSecondsToday: tvRewardsSummary.activeSecondsToday,
+        dailyActiveLimitMinutes: tvRewardsSummary.dailyActiveLimitMinutes,
+        rewardPointsPerBlock_x100000: tvRewardsSummary.rewardPointsPerBlock_x100000,
+        eligibleSecondsPerBlock: tvRewardsSummary.eligibleSecondsPerBlock,
+        rewardEnabled: tvRewardsSummary.rewardEnabled,
       });
 
-      const nextStatus: GameSessionRecord['status'] =
-        action === 'end' ? 'ended' : action === 'pause' || payload.isPaused ? 'paused' : 'active';
-      const updatedSession: GameSessionRecord = {
+      const updatedSession: TvViewingSession = {
         ...sb.session,
-        status: nextStatus,
+        status: action === 'end' ? 'ended' : 'active',
         lastSequence: payload.sequence,
-        lastHeartbeatAt: nowIso,
-        lastInteractionAt: genuineMove ? nowIso : sb.session.lastInteractionAt,
-        verifiedActiveSeconds: sb.session.verifiedActiveSeconds + calc.addedEligibleSeconds,
-        awardedMinutes: sb.session.awardedMinutes + calc.completedMinutesAwarded,
-        awardedPoints_x100000: sb.session.awardedPoints_x100000 + calc.pointsAwarded_x100000,
-        bestScore: Math.max(sb.session.bestScore, Number(payload.score ?? 0)),
-        moveCount: sb.session.moveCount + (genuineMove ? 1 : 0),
-        ...(nextStatus === 'ended' ? { endedAt: nowIso } : {}),
-      };
-      sandboxGameStateRef.current = {
-        session: updatedSession,
-        lastAccountedMs: nowMs,
-        lastInteractionMs: genuineMove ? nowMs : sb.lastInteractionMs,
-      };
-
-      const nextProgress: GameUserProgress = {
-        ...gameProgress,
-        activeSecondsToday: calc.newActiveSecondsToday,
-        minutesAwardedToday: calc.newMinutesAwardedToday,
-        pointsAwardedToday_x100000: calc.newPointsAwardedToday_x100000,
-        remainderSeconds: calc.newRemainderSeconds,
-        dailyCapReached: calc.dailyCapReached,
-        activeSessionId: nextStatus === 'ended' ? null : updatedSession.sessionId,
+        eligibleSeconds: sb.session.eligibleSeconds + calc.acceptedActiveSeconds,
+        pointsEarned_x100000: sb.session.pointsEarned_x100000 + calc.pointsAwarded_x100000,
+        ...(action === 'end' ? { endedAt: nowIso } : {}),
         updatedAt: nowIso,
       };
-      setGameProgress(nextProgress);
+      sandboxTvStateRef.current = { session: updatedSession, lastSliceAtMs: nowMs };
+
+      const nextSummary: TvRewardSummary = {
+        ...tvRewardsSummary,
+        activeSecondsToday: calc.newActiveSecondsToday,
+        blocksAwardedToday: calc.newBlocksAwardedToday,
+        pointsAwardedToday_x100000: calc.newPointsAwardedToday_x100000,
+        remainderSeconds: calc.newRemainderSeconds,
+        secondsUntilNextPoint: Math.max(
+          1,
+          tvRewardsSummary.eligibleSecondsPerBlock -
+            (calc.newRemainderSeconds % tvRewardsSummary.eligibleSecondsPerBlock)
+        ),
+        dailyCapReached: calc.dailyCapReached,
+        totalEligibleSeconds: tvRewardsSummary.totalEligibleSeconds + calc.acceptedActiveSeconds,
+        totalPointsEarned_x100000: tvRewardsSummary.totalPointsEarned_x100000 + calc.pointsAwarded_x100000,
+      };
+      setTvRewardsSummary(nextSummary);
 
       if (calc.pointsAwarded_x100000 > 0) {
         const txnId = `TXN-${nowMs.toString().slice(-6)}`;
@@ -2196,28 +2056,29 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
           {
             transactionId: txnId,
             userId: user.uid,
-            type: 'GAME_REWARD',
+            type: 'LIVE_TV_REWARD',
             points_x100000: calc.pointsAwarded_x100000,
             status: 'completed',
-            source: `games_${updatedSession.gameId}`,
+            source: 'live_tv_watch',
             referenceId: updatedSession.sessionId,
-            idempotencyKey: `game_${updatedSession.sessionId}_${calc.newMinutesAwardedToday}`,
-            description: `${gamesCatalog.find((g) => g.id === updatedSession.gameId)?.title || 'Games Arcade'} active gameplay reward (${calc.completedMinutesAwarded} verified min · +${formatPointsX100000(calc.pointsAwarded_x100000)} pts)`,
-            metadata: { gameId: updatedSession.gameId, minutesAwarded: calc.completedMinutesAwarded },
+            idempotencyKey: `tv_${updatedSession.sessionId}_${payload.sequence}`,
+            description: `Live TV watch reward (+${formatPointsX100000(calc.pointsAwarded_x100000)} pts)`,
+            metadata: { channelId: updatedSession.channelId, blocksAwarded: calc.blocksAwarded },
             createdAt: nowIso,
           },
           ...prev,
         ]);
-        setGameLedger((prev) => [
+        setTvRewardLedger((prev) => [
           {
-            ledgerId: `gled_${nowMs}`,
+            ledgerId: `tvrew_${nowMs}`,
             userId: user.uid,
-            gameId: updatedSession.gameId,
             sessionId: updatedSession.sessionId,
-            dhakaDate: nextProgress.dhakaDate,
-            minutesAwarded: calc.completedMinutesAwarded,
+            channelId: updatedSession.channelId,
+            channelName: updatedSession.channelName,
+            blocksAwarded: calc.blocksAwarded,
+            eligibleSecondsAdded: calc.acceptedActiveSeconds,
             pointsAwarded_x100000: calc.pointsAwarded_x100000,
-            transactionId: txnId,
+            dhakaDate: nextSummary.dhakaDate,
             createdAt: nowIso,
           },
           ...prev,
@@ -2226,28 +2087,17 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       return {
         ok: true,
-        session: updatedSession,
-        progress: nextProgress,
+        acceptedActiveSeconds: calc.acceptedActiveSeconds,
+        blocksAwarded: calc.blocksAwarded,
         pointsAwarded_x100000: calc.pointsAwarded_x100000,
-        completedMinutesAwarded: calc.completedMinutesAwarded,
-        idlePaused,
-        dailyCapReached: calc.dailyCapReached,
+        session: updatedSession,
+        summary: nextSummary,
       };
     },
-    [
-      gameProgress,
-      gameSettings.dailyActiveLimitMinutes,
-      gameSettings.rewardEnabled,
-      gameSettings.rewardPerActiveMinute_x100000,
-      mapServerError,
-      mode,
-      refreshGamesSummary,
-      settings.campaignToggles.games,
-      t.games.guestPlayNote,
-      user,
-    ]
+    [mapServerError, mode, refreshTvRewardsSummary, t.liveTv.guestWatchRewardsNote, tvRewardsSummary, user]
   );
 
+  // --- Redemptions: Mobile Recharge (>= 10,000 pts) & Cash Withdrawal (>= 100,000 pts) ---
   const requestMobileRecharge = async (
     operator: TelecomOperator,
     phoneNumber: string,
@@ -2257,32 +2107,53 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       requireAuthOrPrompt('/redeem', 'Redeem Rewards');
       return { ok: false, message: t.errors.unauthorized };
     }
+    if (!settings.rechargeEnabled) {
+      return { ok: false, message: 'Mobile recharge is currently disabled by Admin.' };
+    }
+    if (!settings.enabledRechargeOperators.includes(operator)) {
+      return { ok: false, message: `${operator} is currently disabled by Admin.` };
+    }
     if (!/^(\+?88)?01[3-9][0-9]{8}$/.test(phoneNumber.trim())) {
       return { ok: false, message: 'Enter a valid Bangladesh mobile number (e.g. 017XXXXXXXX).' };
     }
 
     const pointsRequired_x100000 = bdtToRequiredPointsX100000(amountBdt, settings.conversionRateBdtPer100Pts);
-    if (pointsRequired_x100000 < settings.minRedemptionPoints_x100000) {
+    const minReq = Math.max(CONFIRMED_REWARDS_X100000.RECHARGE_MIN_POINTS, settings.minRechargePoints_x100000);
+    if (pointsRequired_x100000 < minReq) {
       return {
         ok: false,
-        message: `Minimum redemption is ${formatPointsX100000(settings.minRedemptionPoints_x100000)} points.`,
+        message: `Minimum mobile recharge is ${formatPointsX100000(minReq)} points (BDT 50.00).`,
       };
     }
     if (wallet.availablePoints_x100000 < pointsRequired_x100000) {
       return { ok: false, message: 'Insufficient available points.' };
     }
+    if (busyAction === 'recharge') {
+      return { ok: false, message: 'A recharge request is already submitting. Please wait.' };
+    }
 
     setBusyAction('recharge');
+    const clientIdemKey = `rch_${user.uid}_${Date.now()}`;
     try {
       if (mode === 'firebase') {
         try {
-          const res = await workersApi.requestRecharge(operator, phoneNumber.trim(), amountBdt);
+          const res = await workersApi.requestRecharge(operator, phoneNumber.trim(), amountBdt, clientIdemKey);
           if (firebaseUser) await loadFirebaseData(firebaseUser);
           return { ok: true, message: res.message };
         } catch (err: unknown) {
           const msg = err instanceof Error ? err.message : 'Workers API unavailable.';
           return { ok: false, message: mapServerError(msg) };
         }
+      }
+
+      const activeDup = recharges.find(
+        (r) =>
+          (r.status === 'pending' || r.status === 'processing') &&
+          r.phoneNumber === phoneNumber.trim() &&
+          r.amountBdt === amountBdt
+      );
+      if (activeDup) {
+        return { ok: false, message: 'Duplicate mobile recharge request already in progress.' };
       }
 
       const requestId = `RCH-${Date.now().toString().slice(-6)}`;
@@ -2312,7 +2183,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
           status: 'pending',
           source: 'mobile_recharge',
           referenceId: requestId,
-          idempotencyKey: `rch_${requestId}`,
+          idempotencyKey: clientIdemKey,
           description: `${operator} ${amountBdt} BDT recharge (${phoneNumber.trim()})`,
           metadata: { operator, amountBdt },
           createdAt: new Date().toISOString(),
@@ -2322,30 +2193,61 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       return {
         ok: true,
-        message: 'Recharge request submitted as Pending. Admin fulfillment required before marking completed.',
+        message: 'Recharge request submitted as Pending. Admin manual fulfillment required before marking completed.',
       };
     } finally {
       setBusyAction(null);
     }
   };
 
-  const requestGiftCardRedemption = async (giftCardId: string): Promise<ActionResult> => {
+  const requestCashWithdrawal = async (payload: {
+    methodId: 'bkash' | 'nagad';
+    accountNumber: string;
+    pointsToRedeem: number;
+  }): Promise<ActionResult> => {
     if (!user || mode === 'guest') {
-      requireAuthOrPrompt('/redeem', 'Redeem Rewards');
+      requireAuthOrPrompt('/redeem', 'Cash Withdrawal');
       return { ok: false, message: t.errors.unauthorized };
     }
-    const card = giftCards.find((g) => g.id === giftCardId);
-    if (!card || !card.active) return { ok: false, message: 'Gift card unavailable.' };
-    if (card.stockCount <= 0) return { ok: false, message: 'Out of stock.' };
-    if (wallet.availablePoints_x100000 < card.pointsRequired_x100000) {
+    if (!settings.withdrawalEnabled) {
+      return { ok: false, message: 'Cash withdrawals are currently disabled by Admin.' };
+    }
+    const methodCfg = settings.withdrawalMethods.find((m) => m.id === payload.methodId);
+    if (!methodCfg || !methodCfg.enabled) {
+      return {
+        ok: false,
+        message: 'This cash withdrawal method is currently disabled or pending Admin configuration.',
+      };
+    }
+    if (!/^(\+?88)?01[3-9][0-9]{8}$/.test(payload.accountNumber.trim())) {
+      return { ok: false, message: 'Enter a valid Bangladesh mobile wallet number (e.g. 017XXXXXXXX).' };
+    }
+    const pointsUnits = Math.round(payload.pointsToRedeem * 100000);
+    const minReq = Math.max(CONFIRMED_REWARDS_X100000.WITHDRAWAL_MIN_POINTS, settings.minWithdrawalPoints_x100000);
+    if (pointsUnits < minReq) {
+      return {
+        ok: false,
+        message: `Minimum cash withdrawal is ${formatPointsX100000(minReq)} points (BDT 500.00).`,
+      };
+    }
+    if (wallet.availablePoints_x100000 < pointsUnits) {
       return { ok: false, message: 'Insufficient available points.' };
     }
+    if (busyAction === 'withdrawal') {
+      return { ok: false, message: 'A withdrawal request is already submitting. Please wait.' };
+    }
 
-    setBusyAction(`gift_${giftCardId}`);
+    setBusyAction('withdrawal');
+    const clientIdemKey = `wdr_${user.uid}_${Date.now()}`;
     try {
       if (mode === 'firebase') {
         try {
-          const res = await workersApi.requestGiftCard(giftCardId);
+          const res = await workersApi.submitCashWithdrawal({
+            methodId: payload.methodId,
+            accountNumber: payload.accountNumber.trim(),
+            pointsToRedeem: payload.pointsToRedeem,
+            idempotencyKey: clientIdemKey,
+          });
           if (firebaseUser) await loadFirebaseData(firebaseUser);
           return { ok: true, message: res.message };
         } catch (err: unknown) {
@@ -2354,27 +2256,38 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         }
       }
 
-      const redemptionId = `GCR-${Date.now().toString().slice(-6)}`;
-      setGiftCards((prev) =>
-        prev.map((g) => (g.id === giftCardId ? { ...g, stockCount: g.stockCount - 1 } : g))
+      const activeDup = withdrawals.find(
+        (w) =>
+          (w.status === 'pending' || w.status === 'processing') &&
+          w.accountNumber === payload.accountNumber.trim() &&
+          w.pointsRequired_x100000 === pointsUnits
       );
-      setGiftRedemptions((prev) => [
-        {
-          redemptionId,
-          userId: user.uid,
-          giftCardId,
-          title: card.title,
-          valueLabel: card.valueLabel,
-          pointsRequired_x100000: card.pointsRequired_x100000,
-          status: 'pending',
-          createdAt: new Date().toISOString(),
-        },
-        ...prev,
-      ]);
+      if (activeDup) {
+        return { ok: false, message: 'Duplicate cash withdrawal request already in progress.' };
+      }
+
+      const amountBdt = pointsX100000ToBdt(pointsUnits, settings.conversionRateBdtPer100Pts);
+      const feeBdt = methodCfg.feeBdt || 0;
+      const netAmountBdt = Math.max(0, Math.round((amountBdt - feeBdt) * 100) / 100);
+      const withdrawalId = `WDR-${Date.now().toString().slice(-6)}`;
+      const newWdr: CashWithdrawalRequest = {
+        withdrawalId,
+        userId: user.uid,
+        methodId: payload.methodId,
+        methodLabel: methodCfg.label,
+        accountNumber: payload.accountNumber.trim(),
+        amountBdt,
+        feeBdt,
+        netAmountBdt,
+        pointsRequired_x100000: pointsUnits,
+        status: 'pending',
+        createdAt: new Date().toISOString(),
+      };
+      setWithdrawals((prev) => [newWdr, ...prev]);
       setWallet((w) => ({
         ...w,
-        availablePoints_x100000: w.availablePoints_x100000 - card.pointsRequired_x100000,
-        pendingPoints_x100000: w.pendingPoints_x100000 + card.pointsRequired_x100000,
+        availablePoints_x100000: w.availablePoints_x100000 - pointsUnits,
+        pendingPoints_x100000: w.pendingPoints_x100000 + pointsUnits,
         updatedAt: new Date().toISOString(),
       }));
       setTransactions((prev) => [
@@ -2382,13 +2295,13 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
           transactionId: `TXN-${Date.now().toString().slice(-6)}`,
           userId: user.uid,
           type: 'REDEMPTION',
-          points_x100000: -card.pointsRequired_x100000,
+          points_x100000: -pointsUnits,
           status: 'pending',
-          source: 'gift_card_redemption',
-          referenceId: redemptionId,
-          idempotencyKey: `gcr_${redemptionId}`,
-          description: `${card.title} (${card.valueLabel})`,
-          metadata: { giftCardId },
+          source: 'cash_withdrawal',
+          referenceId: withdrawalId,
+          idempotencyKey: clientIdemKey,
+          description: `${methodCfg.label} ${amountBdt.toFixed(2)} BDT cash withdrawal (${payload.accountNumber.trim()})`,
+          metadata: { methodId: payload.methodId, amountBdt, feeBdt, netAmountBdt },
           createdAt: new Date().toISOString(),
         },
         ...prev,
@@ -2396,7 +2309,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
       return {
         ok: true,
-        message: 'Gift card order placed in Pending queue for verified supplier delivery.',
+        message: 'Cash withdrawal submitted as Pending. Admin manual disbursement required.',
       };
     } finally {
       setBusyAction(null);
@@ -2432,11 +2345,17 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
           referralQualificationThreshold_x100000: updated.referralQualificationThreshold_x100000,
           socialPointsPer500Views_x100000: updated.socialPointsPer500Views_x100000,
           checkinDailyPoints_x100000: updated.checkinDailyPoints_x100000,
-          checkinWeeklyBonus_x100000: updated.checkinWeeklyBonus_x100000,
-          checkinMonthlyBonus_x100000: updated.checkinMonthlyBonus_x100000,
-          minRedemptionPoints_x100000: updated.minRedemptionPoints_x100000,
+          minRedemptionPoints_x100000: updated.minRechargePoints_x100000,
           dailyEarnCapPoints_x100000: updated.dailyEarnCapPoints_x100000,
           conversionRateBdtPer100Pts: updated.conversionRateBdtPer100Pts,
+          rechargeEnabled: updated.rechargeEnabled,
+          minRechargePoints_x100000: updated.minRechargePoints_x100000,
+          enabledRechargeOperators: updated.enabledRechargeOperators,
+          withdrawalEnabled: updated.withdrawalEnabled,
+          minWithdrawalPoints_x100000: updated.minWithdrawalPoints_x100000,
+          withdrawalMethods: updated.withdrawalMethods,
+          quizAdEveryQuestions: updated.quizAdEveryQuestions,
+          quizAdPlacement: updated.quizAdPlacement,
           campaignToggles: updated.campaignToggles,
           socialPlatforms: updated.socialPlatforms,
         });
@@ -2450,49 +2369,6 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
     setSettings(updated);
     return { ok: true, message: 'Platform configuration saved & logged.' };
-  };
-
-  const adminUpdateGameSettings = async (next: Partial<GameSettings>): Promise<ActionResult> => {
-    if (!user?.isAdmin) return { ok: false, message: t.errors.unauthorized };
-    if (mode === 'firebase') {
-      try {
-        const res = await workersApi.adminSaveGameSettings(next);
-        setGameSettings(normalizeGameSettings(res.settings));
-        if (firebaseUser) await loadFirebaseData(firebaseUser);
-        return { ok: true, message: res.message };
-      } catch (err: unknown) {
-        return {
-          ok: false,
-          message: mapServerError(err instanceof Error ? err.message : 'Unable to save Games configuration.'),
-        };
-      }
-    }
-    setGameSettings((prev) => normalizeGameSettings({ ...prev, ...next, updatedAt: new Date().toISOString() }));
-    return { ok: true, message: 'Games settings updated.' };
-  };
-
-  const adminUpsertGameCatalog = async (
-    game: Partial<GameCatalogItem> & { id: string }
-  ): Promise<ActionResult> => {
-    if (!user?.isAdmin) return { ok: false, message: t.errors.unauthorized };
-    if (mode === 'firebase') {
-      try {
-        const res = await workersApi.adminUpsertGameCatalog(game);
-        setGamesCatalog((prev) =>
-          prev.some((g) => g.id === res.game.id)
-            ? prev.map((g) => (g.id === res.game.id ? res.game : g))
-            : [...prev, res.game]
-        );
-        return { ok: true, message: `Updated ${res.game.title}.` };
-      } catch (err: unknown) {
-        return {
-          ok: false,
-          message: mapServerError(err instanceof Error ? err.message : 'Unable to update game catalog.'),
-        };
-      }
-    }
-    setGamesCatalog((prev) => prev.map((g) => (g.id === game.id ? { ...g, ...game } : g)));
-    return { ok: true, message: 'Game catalog updated.' };
   };
 
   const adminAddQuizChallenge = async (
@@ -2556,7 +2432,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const adminProcessRecharge = async (
     requestId: string,
-    status: 'completed' | 'rejected',
+    status: 'processing' | 'completed' | 'rejected',
     reference?: string,
     note?: string
   ): Promise<ActionResult> => {
@@ -2583,9 +2459,9 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
           ? {
               ...r,
               status,
-              providerReference: reference || `MAN-${Date.now().toString().slice(-4)}`,
-              adminNote: note,
-              processedAt: new Date().toISOString(),
+              providerReference: reference || r.providerReference,
+              adminNote: note ?? r.adminNote,
+              processedAt: status === 'completed' || status === 'rejected' ? new Date().toISOString() : r.processedAt,
             }
           : r
       )
@@ -2593,65 +2469,43 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     return { ok: true, message: `Recharge request marked ${status}.` };
   };
 
-  const adminProcessGiftRedemption = async (
-    redemptionId: string,
-    status: 'fulfilled' | 'rejected',
-    reference?: string
+  const adminProcessWithdrawal = async (
+    withdrawalId: string,
+    status: 'processing' | 'completed' | 'rejected',
+    reference?: string,
+    note?: string
   ): Promise<ActionResult> => {
     if (!user?.isAdmin) return { ok: false, message: t.errors.unauthorized };
+    const target = withdrawals.find((w) => w.withdrawalId === withdrawalId);
+    if (!target) return { ok: false, message: 'Withdrawal request not found.' };
+
     if (mode === 'firebase') {
       try {
-        await workersApi.adminProcessGiftRedemption(redemptionId, status, reference);
+        await workersApi.processAdminWithdrawal(withdrawalId, status, reference, note);
         if (firebaseUser) await loadFirebaseData(firebaseUser);
-        return { ok: true, message: `Gift card redemption marked ${status}.` };
+        return { ok: true, message: `Withdrawal request marked ${status}.` };
       } catch (err: unknown) {
         return {
           ok: false,
-          message: mapServerError(err instanceof Error ? err.message : 'Unable to process gift redemption.'),
+          message: mapServerError(err instanceof Error ? err.message : 'Unable to process withdrawal.'),
         };
       }
     }
-    setGiftRedemptions((prev) =>
-      prev.map((g) =>
-        g.redemptionId === redemptionId
+
+    setWithdrawals((prev) =>
+      prev.map((w) =>
+        w.withdrawalId === withdrawalId
           ? {
-              ...g,
+              ...w,
               status,
-              deliveryReference: reference || `SUP-${Date.now().toString().slice(-5)}`,
-              fulfilledAt: new Date().toISOString(),
+              providerReference: reference || w.providerReference,
+              adminNote: note ?? w.adminNote,
+              processedAt: status === 'completed' || status === 'rejected' ? new Date().toISOString() : w.processedAt,
             }
-          : g
+          : w
       )
     );
-    return { ok: true, message: `Gift card redemption marked ${status}.` };
-  };
-
-  const adminUpdateGiftCardStock = async (
-    giftCardId: string,
-    stockCount: number,
-    pointsRequired_x100000: number,
-    active: boolean
-  ): Promise<ActionResult> => {
-    if (!user?.isAdmin) return { ok: false, message: t.errors.unauthorized };
-    const card = giftCards.find((g) => g.id === giftCardId);
-    if (!card) return { ok: false, message: 'Gift card not found.' };
-    if (mode === 'firebase') {
-      try {
-        await workersApi.adminUpdateGiftCard(giftCardId, {
-          stockCount,
-          pointsRequired_x100000,
-          active,
-        });
-      } catch (err: unknown) {
-        return {
-          ok: false,
-          message: mapServerError(err instanceof Error ? err.message : 'Unable to update gift card.'),
-        };
-      }
-    }
-    const updated = { ...card, stockCount, pointsRequired_x100000, active };
-    setGiftCards((prev) => prev.map((g) => (g.id === giftCardId ? updated : g)));
-    return { ok: true, message: 'Gift card inventory updated.' };
+    return { ok: true, message: `Withdrawal request marked ${status}.` };
   };
 
   const adminAdjustUserPoints = async (
@@ -2749,7 +2603,6 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       const res = await workersApi.adminSeedCatalog({
         categories: INITIAL_QUIZ_CATEGORIES,
         challenges: INITIAL_QUIZ_CHALLENGES,
-        giftCards: INITIAL_GIFT_CARDS,
         videos: INITIAL_PUBLIC_VIDEOS,
         leaderboard: INITIAL_LEADERBOARD,
         settings: INITIAL_APP_SETTINGS,
@@ -2788,15 +2641,11 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         socialSnapshots,
         adRewardRecords,
         adStatus,
-        gamesCatalog,
-        gameSettings,
-        gameProgress,
-        gameLedger,
-        busStandProgress,
-        adminGameSessions,
+        tvRewardsSummary,
+        tvRewardLedger,
+        tvViewingSessions,
         recharges,
-        giftCards,
-        giftRedemptions,
+        withdrawals,
         campaigns,
         fraudAlerts,
         notifications,
@@ -2833,22 +2682,17 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         submitSocialVideoUrl,
         syncSocialVideo,
         loadSocialFeedPage,
-        refreshGamesSummary,
-        refreshBusStandProgress,
-        completeBusStandLevel,
-        startGameSession,
-        sendGameSlice,
+        refreshTvRewardsSummary,
+        startTvWatchSession,
+        sendTvWatchSlice,
         requestMobileRecharge,
-        requestGiftCardRedemption,
+        requestCashWithdrawal,
         markNotificationRead,
         adminSaveSettings,
-        adminUpdateGameSettings,
-        adminUpsertGameCatalog,
         adminAddQuizChallenge,
         adminDeleteQuizChallenge,
         adminProcessRecharge,
-        adminProcessGiftRedemption,
-        adminUpdateGiftCardStock,
+        adminProcessWithdrawal,
         adminAdjustUserPoints,
         adminUpdateUserStatus,
         adminResolveFraudAlert,

@@ -21,7 +21,11 @@ Set in Cloudflare Dashboard -> Pages / Workers -> **Settings -> Environment Vari
 - `VITE_APP_CHECK_SITE_KEY` (optional Firebase App Check reCAPTCHA v3 key)
 
 ### Backend Secrets (Cloudflare Workers — NEVER expose to frontend)
-Create a Google Cloud Service Account with `Cloud Datastore User` (`roles/datastore.user`) on your Firebase project, download the JSON key, and store the required secrets on the `earnova` Worker:
+Create a Google Cloud Service Account with `Cloud Datastore User` (`roles/datastore.user`) on Firebase project `isometric-hub-3c62s`, download the JSON key, and store the required secrets on the `earnova` Worker (via **Cloudflare Dashboard -> Workers & Pages -> earnova -> Settings -> Variables and Secrets** or Wrangler CLI):
+- `ADMIN_EMAIL`: Single authorized administrator email
+- `FIREBASE_SA_CLIENT_EMAIL`: `client_email` field from your Service Account JSON
+- `FIREBASE_SA_PRIVATE_KEY`: `private_key` field from your Service Account JSON (`-----BEGIN PRIVATE KEY-----...-----END PRIVATE KEY-----`; both literal `\n` escapes and multiline PEM newlines are handled automatically)
+
 ```bash
 npx wrangler secret put ADMIN_EMAIL --config wrangler.toml
 npx wrangler secret put FIREBASE_SA_CLIENT_EMAIL --config wrangler.toml

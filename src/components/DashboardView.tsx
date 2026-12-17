@@ -3,12 +3,12 @@ import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   CalendarCheck2,
-  Gamepad2,
   Gift,
   HelpCircle,
   PlaySquare,
   Tv,
   Users,
+  Video,
   Wallet as WalletIcon,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
@@ -32,8 +32,7 @@ export const DashboardView: React.FC = () => {
     referrals,
     socialVideos,
     adStatus,
-    gameSettings,
-    gameProgress,
+    tvRewardsSummary,
     claimDailyCheckin,
     busyAction,
   } = useRewards();
@@ -55,6 +54,12 @@ export const DashboardView: React.FC = () => {
     )
   );
 
+  const tvWatchDesc = !tvRewardsSummary.rewardEnabled
+    ? 'Live TV free streaming · Rewards paused by Admin'
+    : tvRewardsSummary.rewardConfigPending
+      ? '1 pt / 10 active min · Pending Admin daily limit'
+      : `${formatPointsX100000(tvRewardsSummary.rewardPointsPerBlock_x100000)} ${t.common.pts}/10m · ${Math.floor(tvRewardsSummary.activeSecondsToday / 60)}/${tvRewardsSummary.dailyActiveLimitMinutes}m today`;
+
   const quickModules = [
     {
       to: '/quiz',
@@ -63,10 +68,10 @@ export const DashboardView: React.FC = () => {
       icon: HelpCircle,
     },
     {
-      to: '/games',
-      title: t.nav.games,
-      desc: `${formatPointsX100000(gameSettings.rewardPerActiveMinute_x100000)} ${t.common.pts}/min · ${gameProgress.minutesAwardedToday}/${gameProgress.dailyLimitMinutes}m today`,
-      icon: Gamepad2,
+      to: '/live-tv',
+      title: t.nav.liveTv,
+      desc: tvWatchDesc,
+      icon: Tv,
     },
     {
       to: '/watch-ads',
@@ -74,12 +79,12 @@ export const DashboardView: React.FC = () => {
       desc: settings.adProviderConfigured
         ? `${formatPointsX100000(settings.adPointsPerCompletion_x100000)} ${t.common.pts}/video (${adStatus.completedToday}/${adStatus.dailyLimit} today)`
         : `${formatPointsX100000(settings.adPointsPerCompletion_x100000)} ${t.common.pts}/video · Setup required`,
-      icon: Tv,
+      icon: Video,
     },
     {
       to: '/checkin',
       title: t.nav.checkin,
-      desc: `+${formatPointsX100000(settings.checkinDailyPoints_x100000)} ${t.common.pts} · ${currentStreak}d streak`,
+      desc: `+${formatPointsX100000(settings.checkinDailyPoints_x100000)} ${t.common.pts} / Asia/Dhaka day`,
       icon: CalendarCheck2,
     },
     {
@@ -97,8 +102,14 @@ export const DashboardView: React.FC = () => {
     {
       to: '/rewards',
       title: t.nav.rewards,
-      desc: 'Rates, BD Recharge & Gift Cards',
+      desc: 'BD Recharge (10,000+ pts) & Cash Withdrawal',
       icon: Gift,
+    },
+    {
+      to: '/wallet',
+      title: t.nav.wallet,
+      desc: 'Balance & immutable points ledger',
+      icon: WalletIcon,
     },
   ];
 
@@ -125,7 +136,9 @@ export const DashboardView: React.FC = () => {
           }`}
         >
           <CalendarCheck2 className="w-4 h-4" />
-          {checkedInToday ? t.dashboard.checkedInToday : t.dashboard.claimCheckin}
+          {checkedInToday
+            ? t.dashboard.checkedInToday
+            : `${t.dashboard.claimCheckin} (+${formatPointsX100000(settings.checkinDailyPoints_x100000)} ${t.common.pts})`}
         </button>
       </div>
 
@@ -220,28 +233,28 @@ export const DashboardView: React.FC = () => {
         </div>
       </div>
 
-      {/* Quick Actions Grid */}
+      {/* Quick Actions Grid View */}
       <section>
         <h3 className="text-base font-bold text-[#0B1F45] mb-4">{t.dashboard.quickActions}</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
           {quickModules.map((mod) => {
             const Icon = mod.icon;
             return (
               <Link
                 key={mod.to}
                 to={mod.to}
-                className="glass-surface rounded-2xl p-5 flex items-center justify-between gap-4 hover:border-[#2878F0]/40 hover:shadow-md transition-all group"
+                className="glass-surface rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3 hover:border-[#2878F0]/40 hover:shadow-md transition-all group"
               >
-                <div className="flex items-center gap-4 min-w-0">
-                  <div className="w-11 h-11 rounded-xl bg-[#EAF1FC] text-[#174EA6] group-hover:bg-[#2878F0] group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="w-10 h-10 rounded-xl bg-[#EAF1FC] text-[#174EA6] group-hover:bg-[#2878F0] group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
                     <Icon className="w-5 h-5" />
                   </div>
-                  <div className="min-w-0">
-                    <div className="text-sm font-bold text-[#0B1F45] truncate">{mod.title}</div>
-                    <div className="text-xs text-[#0B1F45]/60 truncate">{mod.desc}</div>
-                  </div>
+                  <ArrowRight className="w-4 h-4 text-[#0B1F45]/35 group-hover:text-[#2878F0] shrink-0 transition-colors" />
                 </div>
-                <ArrowRight className="w-4 h-4 text-[#0B1F45]/35 group-hover:text-[#2878F0] shrink-0 transition-colors" />
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-[#0B1F45] truncate">{mod.title}</div>
+                  <div className="text-xs text-[#0B1F45]/60 line-clamp-2 mt-0.5">{mod.desc}</div>
+                </div>
               </Link>
             );
           })}
@@ -322,7 +335,7 @@ export const DashboardView: React.FC = () => {
 
         {transactions.length === 0 ? (
           <div className="p-8 text-center text-sm text-[#0B1F45]/60">
-            No transactions yet. Complete a daily check-in or quiz to earn your first points.
+            No transactions yet. Complete a daily login or quiz to earn your first points.
           </div>
         ) : (
           <div className="overflow-x-auto">

@@ -1,15 +1,11 @@
 import { auth } from '../lib/firebase';
 import {
   AdRewardRecord,
-  BusStandProgress,
   CampaignToggles,
+  CashWithdrawalRequest,
   FraudAlert,
-  GameCatalogItem,
-  GameRewardLedgerEntry,
-  GameSessionRecord,
-  GameSettings,
-  GameUserProgress,
   LeaderboardEntry,
+  LiveTvAdPlacementId,
   LiveTvAdvertisement,
   LiveTvAnalyticsSummary,
   LiveTvCategory,
@@ -18,12 +14,18 @@ import {
   LiveTvGlobalSettings,
   LiveTvPlaybackEvent,
   LiveTvPlaybackEventType,
-  LiveTvAdPlacementId,
   PublicVideoCampaign,
   QuizAttempt,
+  QuizAdPlacementConfig,
+  RechargeRequest,
   ReferralRecord,
   SocialVideoSubmission,
   SocialViewSnapshot,
+  TelecomOperator,
+  TvRewardLedgerEntry,
+  TvRewardSummary,
+  TvViewingSession,
+  WithdrawalMethodConfig,
 } from '../types/rewards';
 
 const DEFAULT_WORKERS_API_URL = 'https://earnova.quizze.workers.dev';
@@ -140,29 +142,27 @@ async function fetchAdminMe(): Promise<{
   }
 }
 
-export interface GameSlicePayload {
+export interface TvSlicePayload {
   sessionId: string;
   sequence: number;
   idempotencyKey?: string;
-  eventType?: 'move' | 'new_game' | 'win' | 'game_over' | 'heartbeat' | 'pause' | 'resume' | 'end';
-  boardChanged?: boolean;
-  scoreDelta?: number;
-  score?: number;
   isVisible: boolean;
   isFocused: boolean;
+  isPlaying: boolean;
   isPaused: boolean;
-  isGameOver: boolean;
   isShowingAd?: boolean;
+  isBuffering?: boolean;
+  hasError?: boolean;
 }
 
-export interface GameSliceResponse {
+export interface TvSliceResponse {
   deduplicated?: boolean;
-  session: GameSessionRecord;
-  progress: GameUserProgress;
+  acceptedActiveSeconds: number;
+  blocksAwarded: number;
   pointsAwarded_x100000: number;
-  completedMinutesAwarded: number;
-  idlePaused: boolean;
-  dailyCapReached?: boolean;
+  transactionId?: string;
+  session: TvViewingSession;
+  summary: TvRewardSummary;
 }
 
 export const workersApi = {
@@ -171,10 +171,6 @@ export const workersApi = {
     requestWorkersPublic<{ leaderboard: LeaderboardEntry[] }>('/api/leaderboard', { method: 'GET' }),
   getPublicVideos: () =>
     requestWorkersPublic<{ videos: PublicVideoCampaign[] }>('/api/public/videos', { method: 'GET' }),
-  fetchGamesCatalog: () =>
-    requestWorkersPublic<{ games: GameCatalogItem[]; settings: GameSettings }>('/api/games/list', {
-      method: 'GET',
-    }),
   fetchLiveTvCatalog: (params?: { category?: string; search?: string }) => {
     const qs = new URLSearchParams();
     if (params?.category && params.category !== 'all') qs.set('category', params.category);
@@ -311,79 +307,47 @@ export const workersApi = {
       body: JSON.stringify({ submissionId }),
     }),
 
-  // Games Arcade Endpoints
-  fetchGamesRewardsSummary: () =>
-    requestWorkers<{
-      settings: GameSettings;
-      progress: GameUserProgress;
-      games: GameCatalogItem[];
-      recentLedger: GameRewardLedgerEntry[];
-    }>('/api/games/rewards/summary', { method: 'GET' }),
-  fetchGamesRewardsHistory: (limit = 25) =>
-    requestWorkers<{ ledger: GameRewardLedgerEntry[]; sessions: GameSessionRecord[] }>(
-      `/api/games/rewards/history?limit=${limit}`,
+  // Live TV Active Watch Rewards Endpoints
+  getTvRewardsSummary: () =>
+    requestWorkers<{ summary: TvRewardSummary }>('/api/tv/rewards/summary', { method: 'GET' }),
+  getTvRewardsHistory: (limit = 25) =>
+    requestWorkers<{ ledger: TvRewardLedgerEntry[]; sessions: TvViewingSession[] }>(
+      `/api/tv/rewards/history?limit=${limit}`,
       { method: 'GET' }
     ),
-  startGameSession: (gameId: string) =>
-    requestWorkers<{
-      session: GameSessionRecord;
-      progress: GameUserProgress;
-      settings: GameSettings;
-      rewardsActive: boolean;
-    }>('/api/games/session/start', {
+  startTvSession: (channelId: string, deviceType: LiveTvDeviceType = 'desktop') =>
+    requestWorkers<{ session: TvViewingSession; summary: TvRewardSummary }>('/api/tv/session/start', {
       method: 'POST',
-      body: JSON.stringify({ gameId }),
+      body: JSON.stringify({ channelId, deviceType }),
     }),
-  sendGameEvent: (payload: GameSlicePayload) =>
-    requestWorkers<GameSliceResponse>('/api/games/session/event', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  sendGameHeartbeat: (payload: GameSlicePayload) =>
-    requestWorkers<GameSliceResponse>('/api/games/session/heartbeat', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  pauseGameSession: (payload: GameSlicePayload) =>
-    requestWorkers<GameSliceResponse>('/api/games/session/pause', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  resumeGameSession: (payload: GameSlicePayload) =>
-    requestWorkers<GameSliceResponse>('/api/games/session/resume', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  endGameSession: (payload: GameSlicePayload) =>
-    requestWorkers<GameSliceResponse>('/api/games/session/end', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  fetchBusStandProgress: () =>
-    requestWorkers<{ progress: BusStandProgress }>('/api/games/bus-stand/progress', {
-      method: 'GET',
-    }),
-  completeBusStandLevel: (payload: {
-    level: number;
-    moves: number;
-    stars: 1 | 2 | 3;
-    score: number;
-  }) =>
-    requestWorkers<{ progress: BusStandProgress }>('/api/games/bus-stand/progress/complete', {
+  sendTvSessionSlice: (
+    action: 'heartbeat' | 'pause' | 'resume' | 'end',
+    payload: TvSlicePayload
+  ) =>
+    requestWorkers<TvSliceResponse>(`/api/tv/session/${action}`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
 
-  requestRecharge: (operator: string, phoneNumber: string, amountBdt: number) =>
-    requestWorkers<{ requestId: string; message: string }>('/api/redeem', {
+  // Redemptions: Mobile Recharge (>= 10,000 pts) & Cash Withdrawal (>= 100,000 pts)
+  requestRecharge: (operator: TelecomOperator, phoneNumber: string, amountBdt: number, idempotencyKey?: string) =>
+    requestWorkers<{ requestId: string; recharge: RechargeRequest; message: string }>('/api/redeem', {
       method: 'POST',
-      body: JSON.stringify({ kind: 'recharge', operator, phoneNumber, amountBdt }),
+      body: JSON.stringify({ kind: 'recharge', operator, phoneNumber, amountBdt, idempotencyKey }),
     }),
-  requestGiftCard: (giftCardId: string) =>
-    requestWorkers<{ redemptionId: string; message: string }>('/api/redeem', {
+  submitCashWithdrawal: (payload: {
+    methodId: 'bkash' | 'nagad';
+    accountNumber: string;
+    pointsToRedeem?: number;
+    amountBdt?: number;
+    idempotencyKey?: string;
+  }) =>
+    requestWorkers<{ withdrawalId: string; withdrawal: CashWithdrawalRequest; message: string }>('/api/withdraw', {
       method: 'POST',
-      body: JSON.stringify({ kind: 'gift_card', giftCardId }),
+      body: JSON.stringify(payload),
     }),
+  getWithdrawals: () =>
+    requestWorkers<{ withdrawals: CashWithdrawalRequest[] }>('/api/withdrawals', { method: 'GET' }),
 
   // Single-Owner Private Admin Endpoints
   getAdminMe: fetchAdminMe,
@@ -406,30 +370,12 @@ export const workersApi = {
         createdAt?: string;
         updatedAt?: string;
       }>;
-      recharges: Array<Record<string, unknown>>;
-      giftCards: Array<Record<string, unknown>>;
-      giftRedemptions: Array<Record<string, unknown>>;
+      recharges: RechargeRequest[];
+      withdrawals: CashWithdrawalRequest[];
       campaigns: Array<Record<string, unknown>>;
       auditLogs: Array<Record<string, unknown>>;
       notifications: Array<Record<string, unknown>>;
     }>('/api/admin/overview', { method: 'GET' }),
-  adminGetGamesOverview: () =>
-    requestWorkers<{
-      settings: GameSettings;
-      catalog: GameCatalogItem[];
-      sessions: GameSessionRecord[];
-      ledger: GameRewardLedgerEntry[];
-    }>('/api/admin/games/overview', { method: 'GET' }),
-  adminSaveGameSettings: (payload: Partial<GameSettings>) =>
-    requestWorkers<{ settings: GameSettings; message: string }>('/api/admin/games/settings', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  adminUpsertGameCatalog: (payload: Partial<GameCatalogItem> & { id: string }) =>
-    requestWorkers<{ game: GameCatalogItem }>('/api/admin/games/catalog', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
   configureAdminRewards: (payload: {
     quizPointsPerCorrect_x100000: number;
     dailyQuizLimit: number;
@@ -440,11 +386,17 @@ export const workersApi = {
     referralQualificationThreshold_x100000: number;
     socialPointsPer500Views_x100000: number;
     checkinDailyPoints_x100000: number;
-    checkinWeeklyBonus_x100000: number;
-    checkinMonthlyBonus_x100000: number;
     minRedemptionPoints_x100000?: number;
     dailyEarnCapPoints_x100000?: number;
     conversionRateBdtPer100Pts: number;
+    rechargeEnabled?: boolean;
+    minRechargePoints_x100000?: number;
+    enabledRechargeOperators?: TelecomOperator[];
+    withdrawalEnabled?: boolean;
+    minWithdrawalPoints_x100000?: number;
+    withdrawalMethods?: WithdrawalMethodConfig[];
+    quizAdEveryQuestions?: number;
+    quizAdPlacement?: QuizAdPlacementConfig | null;
     campaignToggles: CampaignToggles;
     socialPlatforms?: unknown[];
   }) =>
@@ -462,6 +414,7 @@ export const workersApi = {
       socialSubmissions: SocialVideoSubmission[];
       socialSnapshots: SocialViewSnapshot[];
       fraudAlerts: FraudAlert[];
+      tvLedger?: TvRewardLedgerEntry[];
     }>('/api/admin/analytics', { method: 'GET' }),
   addAdminQuiz: (payload: {
     id?: string;
@@ -483,24 +436,32 @@ export const workersApi = {
     requestWorkers<{ questionId: string }>(`/api/admin/quiz/${encodeURIComponent(questionId)}`, {
       method: 'DELETE',
     }),
-  adminProcessRecharge: (requestId: string, status: 'completed' | 'rejected', reference?: string, note?: string) =>
-    requestWorkers<{ status: string }>(`/api/admin/redemptions/${encodeURIComponent(requestId)}/process`, {
-      method: 'POST',
-      body: JSON.stringify({ status, reference, note }),
-    }),
-  adminUpdateGiftCard: (
-    giftCardId: string,
-    payload: { stockCount: number; pointsRequired_x100000: number; active: boolean }
+  adminProcessRecharge: (
+    requestId: string,
+    status: 'processing' | 'completed' | 'rejected',
+    reference?: string,
+    note?: string
   ) =>
-    requestWorkers<{ ok: boolean }>(`/api/admin/gift-cards/${encodeURIComponent(giftCardId)}`, {
-      method: 'POST',
-      body: JSON.stringify(payload),
-    }),
-  adminProcessGiftRedemption: (redemptionId: string, status: 'fulfilled' | 'rejected', reference?: string) =>
-    requestWorkers<{ status: string }>(`/api/admin/gift-redemptions/${encodeURIComponent(redemptionId)}/process`, {
-      method: 'POST',
-      body: JSON.stringify({ status, reference }),
-    }),
+    requestWorkers<{ status: string; recharge?: RechargeRequest }>(
+      `/api/admin/redemptions/${encodeURIComponent(requestId)}/process`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ status, reference, note }),
+      }
+    ),
+  processAdminWithdrawal: (
+    withdrawalId: string,
+    status: 'processing' | 'completed' | 'rejected',
+    reference?: string,
+    note?: string
+  ) =>
+    requestWorkers<{ status: string; withdrawal?: CashWithdrawalRequest }>(
+      `/api/admin/withdrawals/${encodeURIComponent(withdrawalId)}/process`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ status, reference, note }),
+      }
+    ),
   adminAdjustUserPoints: (targetUid: string, deltaPoints_x100000: number, reason: string) =>
     requestWorkers<{ ok: boolean }>(`/api/admin/users/${encodeURIComponent(targetUid)}/adjust-points`, {
       method: 'POST',
@@ -531,7 +492,6 @@ export const workersApi = {
   adminSeedCatalog: (payload: {
     categories: unknown[];
     challenges: unknown[];
-    giftCards: unknown[];
     videos: unknown[];
     leaderboard: unknown[];
     settings: unknown;
@@ -550,6 +510,8 @@ export const workersApi = {
       settings: LiveTvGlobalSettings;
       analytics: LiveTvAnalyticsSummary;
       recentEvents: LiveTvPlaybackEvent[];
+      recentSessions: TvViewingSession[];
+      recentRewardLedger: TvRewardLedgerEntry[];
     }>('/api/admin/tv/overview', { method: 'GET' }),
   adminCreateTvChannel: (payload: Partial<LiveTvChannel>) =>
     requestWorkers<{ channel: LiveTvChannel }>('/api/admin/tv/channels', {
@@ -576,6 +538,16 @@ export const workersApi = {
     }),
   adminUpdateTvSettings: (payload: Partial<LiveTvGlobalSettings>) =>
     requestWorkers<{ settings: LiveTvGlobalSettings }>('/api/admin/tv/settings', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  updateAdminTvRewardSettings: (payload: {
+    rewardEnabled?: boolean;
+    dailyActiveLimitMinutes?: number;
+    rewardPointsPerBlock_x100000?: number;
+    eligibleSecondsPerBlock?: number;
+  }) =>
+    requestWorkers<{ settings: LiveTvGlobalSettings }>('/api/admin/tv/reward-settings', {
       method: 'PUT',
       body: JSON.stringify(payload),
     }),

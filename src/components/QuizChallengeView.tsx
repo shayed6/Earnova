@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   Award,
@@ -21,6 +21,7 @@ import {
 } from '../types/rewards';
 import { getDhakaDateString } from '../data/mockSandbox';
 import { formatPointsX100000 } from '../utils/points';
+import { detectAdBlockStatus } from '../utils/adBlockDetector';
 
 const GUEST_SESSION_KEY = 'rewardly_guest_quiz_session';
 
@@ -43,6 +44,12 @@ function loadGuestSession(): GuestQuizSession {
   } catch {
     return { totalPlayed: 0, correctCount: 0, records: [], updatedAt: '' };
   }
+}
+
+function buildSafeQuizAdHtml(key: string, scriptSrc: string, width: number, height: number): string {
+  const safeKey = key.replace(/[^a-zA-Z0-9_-]/g, '');
+  const safeSrc = encodeURI(scriptSrc);
+  return `<!doctype html><html><body style="margin:0;display:flex;align-items:center;justify-content:center;background:transparent;"><script>var atOptions={'key':'${safeKey}','format':'iframe','height':${Math.max(50, Math.trunc(height))},'width':${Math.max(160, Math.trunc(width))},'params':{}};</script><script src="${safeSrc}"></script></body></html>`;
 }
 
 export const QuizChallengeView: React.FC = () => {
@@ -70,6 +77,8 @@ export const QuizChallengeView: React.FC = () => {
   const [roundIndex, setRoundIndex] = useState<number>(0);
   const [roundRecords, setRoundRecords] = useState<GuestQuizAnswerRecord[]>([]);
   const [showResultScreen, setShowResultScreen] = useState<boolean>(false);
+  const [completedInSession, setCompletedInSession] = useState<number>(0);
+  const [adBlockActive, setAdBlockActive] = useState<boolean>(false);
 
   const [activeQuestion, setActiveQuestion] = useState<QuizChallenge | null>(null);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
@@ -87,6 +96,16 @@ export const QuizChallengeView: React.FC = () => {
     const catParam = searchParams.get('category');
     if (catParam) setSelectedCategory(catParam);
   }, [searchParams]);
+
+  useEffect(() => {
+    let active = true;
+    void detectAdBlockStatus().then((res) => {
+      if (active) setAdBlockActive(res.likelyBlocked);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === 'undefined' || !permissions.isGuest) return;
@@ -183,6 +202,7 @@ export const QuizChallengeView: React.FC = () => {
 
       const nextRoundRecords = [...roundRecords, record];
       setRoundRecords(nextRoundRecords);
+      setCompletedInSession((c) => c + 1);
       setGuestSession((prev) => ({
         totalPlayed: prev.totalPlayed + 1,
         correctCount: prev.correctCount + (record.isCorrect ? 1 : 0),
@@ -216,6 +236,9 @@ export const QuizChallengeView: React.FC = () => {
     const res = await submitQuizAnswer(activeQuestion.id, selectedOption, elapsed);
     const correctAnswerText =
       typeof res.correctIndex === 'number' ? optionsList[res.correctIndex] : undefined;
+    if (res.ok) {
+      setCompletedInSession((c) => c + 1);
+    }
     setLastFeedback({
       ok: Boolean(res.isCorrect),
       text: res.message,
@@ -228,6 +251,21 @@ export const QuizChallengeView: React.FC = () => {
 
   const roundCorrectCount = roundRecords.filter((r) => r.isCorrect).length;
   const quizPerCorrectLabel = formatPointsX100000(settings.quizPointsPerCorrect_x100000);
+  const quizAdInterval = Math.max(1, settings.quizAdEveryQuestions || 10);
+
+  const quizAdSlotConfig = settings.quizAdPlacement;
+  const canShowQuizMilestoneAd = useMemo(() => {
+    if (adBlockActive) return false;
+    if (completedInSession <= 0 || completedInSession % quizAdInterval !== 0) return false;
+    if (!quizAdSlotConfig || quizAdSlotConfig.provider === 'unconfigured') return false;
+    if (!quizAdSlotConfig.key || !quizAdSlotConfig.scriptSrc) return false;
+    try {
+      const parsed = new URL(quizAdSlotConfig.scriptSrc);
+      return parsed.protocol === 'https:';
+    } catch {
+      return false;
+    }
+  }, [adBlockActive, completedInSession, quizAdInterval, quizAdSlotConfig]);
 
   return (
     <div className="space-y-6">
@@ -310,6 +348,31 @@ export const QuizChallengeView: React.FC = () => {
               {t.quiz.correctAnswerLabel}: {lastFeedback.correctAnswerText}
             </span>
           )}
+        </div>
+      )}
+
+      {/* Optional Admin-Configured 0-Point Ad Every 10 Completed Questions */}
+      {canShowQuizMilestoneAd && quizAdSlotConfig?.key && quizAdSlotConfig?.scriptSrc && (
+        <div className="glass-surface rounded-2xl p-4 space-y-2">
+          <div className="flex items-center justify-between text-[11px] text-[#0B1F45]/60">
+            <span>Sponsored Break · {completedInSession} Questions Completed</span>
+            <span>0 pts (Display Ad)</span>
+          </div>
+          <div className="flex justify-center overflow-hidden rounded-xl bg-white border border-[#174EA6]/10 py-2">
+            <iframe
+              title="Quiz Milestone Placement"
+              srcDoc={buildSafeQuizAdHtml(
+                quizAdSlotConfig.key,
+                quizAdSlotConfig.scriptSrc,
+                quizAdSlotConfig.width || 320,
+                quizAdSlotConfig.height || 50
+              )}
+              width={quizAdSlotConfig.width || 320}
+              height={quizAdSlotConfig.height || 50}
+              sandbox="allow-scripts allow-popups allow-popups-to-escape-sandbox"
+              className="border-0 max-w-full"
+            />
+          </div>
         </div>
       )}
 
@@ -497,62 +560,64 @@ export const QuizChallengeView: React.FC = () => {
         </div>
       </div>
 
-      {/* Main Grid: Challenges + Leaderboard */}
+      {/* Main Grid: Challenges Grid View + Leaderboard */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-8 space-y-4">
-          {filteredQuestions.map((q) => {
-            const attempted = !permissions.isGuest
-              ? quizAttempts.find((a) => a.questionId === q.id)
-              : undefined;
-            const cat = categories.find((c) => c.id === q.categoryId);
-            return (
-              <div
-                key={q.id}
-                className="glass-surface rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4"
-              >
-                <div className="min-w-0">
-                  <div className="text-xs text-[#0B1F45]/55 mb-1">
-                    {language === 'bn' ? cat?.nameBn : cat?.name} · {t.quiz[q.difficulty]} · {q.timeLimitSec}s
+        <div className="lg:col-span-8 space-y-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            {filteredQuestions.map((q) => {
+              const attempted = !permissions.isGuest
+                ? quizAttempts.find((a) => a.questionId === q.id)
+                : undefined;
+              const cat = categories.find((c) => c.id === q.categoryId);
+              return (
+                <div
+                  key={q.id}
+                  className="glass-surface rounded-2xl p-5 flex flex-col justify-between gap-4"
+                >
+                  <div className="min-w-0">
+                    <div className="text-xs text-[#0B1F45]/55 mb-1.5">
+                      {language === 'bn' ? cat?.nameBn : cat?.name} · {t.quiz[q.difficulty]} · {q.timeLimitSec}s
+                    </div>
+                    <h4 className="text-sm font-bold text-[#0B1F45] mb-2 leading-snug">
+                      {language === 'bn' && q.promptBn ? q.promptBn : q.prompt}
+                    </h4>
+                    <div className="text-xs font-semibold text-[#2878F0] tabular-nums">
+                      {permissions.isGuest
+                        ? `Guest Practice (${formatPointsX100000(q.points_x100000)} ${t.common.pts} for registered users)`
+                        : `Correct Reward: +${formatPointsX100000(q.points_x100000)} ${t.common.pts}`}
+                    </div>
                   </div>
-                  <h4 className="text-sm font-bold text-[#0B1F45] mb-1">
-                    {language === 'bn' && q.promptBn ? q.promptBn : q.prompt}
-                  </h4>
-                  <div className="text-xs font-semibold text-[#2878F0] tabular-nums">
-                    {permissions.isGuest
-                      ? `Guest Practice (${formatPointsX100000(q.points_x100000)} ${t.common.pts} for registered users)`
-                      : `Correct Answer Reward: +${formatPointsX100000(q.points_x100000)} ${t.common.pts}`}
-                  </div>
-                </div>
 
-                {attempted ? (
-                  <span
-                    className={`text-xs font-semibold whitespace-nowrap tabular-nums ${
-                      attempted.isCorrect ? 'text-[#16A36A]' : 'text-[#E34B5B]'
-                    }`}
-                  >
-                    {attempted.isCorrect
-                      ? `Completed (+${formatPointsX100000(attempted.pointsAwarded_x100000)} pts)`
-                      : 'Attempted (0 pts)'}
-                  </span>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={
-                      Boolean(activeQuestion) ||
-                      (!permissions.isGuest && todayAttempts >= settings.dailyQuizLimit)
-                    }
-                    onClick={() => handleStartSingle(q)}
-                    className="min-h-[40px] px-4 py-2 rounded-xl glossy-primary-btn text-white text-xs font-semibold whitespace-nowrap disabled:opacity-50"
-                  >
-                    {t.quiz.startQuestion}
-                  </button>
-                )}
-              </div>
-            );
-          })}
+                  {attempted ? (
+                    <span
+                      className={`text-xs font-semibold tabular-nums ${
+                        attempted.isCorrect ? 'text-[#16A36A]' : 'text-[#E34B5B]'
+                      }`}
+                    >
+                      {attempted.isCorrect
+                        ? `Completed (+${formatPointsX100000(attempted.pointsAwarded_x100000)} pts)`
+                        : 'Attempted (0 pts)'}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={
+                        Boolean(activeQuestion) ||
+                        (!permissions.isGuest && todayAttempts >= settings.dailyQuizLimit)
+                      }
+                      onClick={() => handleStartSingle(q)}
+                      className="w-full min-h-[42px] px-4 py-2 rounded-xl glossy-primary-btn text-white text-xs font-semibold whitespace-nowrap disabled:opacity-50"
+                    >
+                      {t.quiz.startQuestion}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
 
           {/* History: Registered Quiz History OR Guest Session History */}
-          <div className="glass-surface rounded-2xl overflow-hidden mt-6">
+          <div className="glass-surface rounded-2xl overflow-hidden">
             <div className="px-5 py-4 border-b border-[#174EA6]/10 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Award className="w-4 h-4 text-[#174EA6]" />
