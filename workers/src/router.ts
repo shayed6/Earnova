@@ -2,11 +2,11 @@ import { verifyFirebaseIdToken, VerifiedFirebaseToken } from './security/firebas
 import { checkRateLimit } from './security/rateLimit';
 import { verifyTurnstileToken } from './security/turnstile';
 import {
-  FirebaseServiceAccountError,
-  FirestoreRestClient,
-  FirestoreStore,
+  ConfigMissingError,
+  D1DatabaseStore,
+  DataStore,
   WorkersEnv,
-} from './repositories/firestoreRest';
+} from './repositories/d1Store';
 import {
   applyAtomicWalletLedger,
   CONFIRMED_DEFAULTS_X100000,
@@ -125,7 +125,7 @@ function isFreshAdminSession(auth: VerifiedFirebaseToken, maxAgeSec = 1800): boo
 }
 
 async function writeAdminAuditLog(
-  db: FirestoreStore,
+  db: DataStore,
   params: {
     adminUid: string;
     action: string;
@@ -166,29 +166,27 @@ function hasEnvValue(value?: string): boolean {
   return Boolean((value || '').trim());
 }
 
-const REQUIRED_RUNTIME_SECRETS = [
-  'ADMIN_EMAIL',
-  'FIREBASE_SA_CLIENT_EMAIL',
-  'FIREBASE_SA_PRIVATE_KEY',
-  'FIREBASE_PROJECT_ID',
-] as const;
+function hasValidProjectId(value?: string): boolean {
+  const clean = (value || '').trim();
+  return Boolean(clean && clean !== 'REPLACE_ME');
+}
 
-function getRequiredEnvPresence(env: WorkersEnv) {
-  return {
-    ADMIN_EMAIL: hasEnvValue(env.ADMIN_EMAIL),
-    FIREBASE_SA_CLIENT_EMAIL: hasEnvValue(env.FIREBASE_SA_CLIENT_EMAIL),
-    FIREBASE_SA_PRIVATE_KEY: hasEnvValue(env.FIREBASE_SA_PRIVATE_KEY),
-    FIREBASE_PROJECT_ID: hasEnvValue(env.FIREBASE_PROJECT_ID),
-    FIRESTORE_DATABASE_ID: hasEnvValue(env.FIRESTORE_DATABASE_ID),
-    ALLOWED_ORIGINS: hasEnvValue(env.ALLOWED_ORIGINS),
-    ENVIRONMENT: hasEnvValue(env.ENVIRONMENT),
-  };
+function hasDbBinding(env: WorkersEnv, injectedDb?: DataStore): boolean {
+  return Boolean(env.DB || injectedDb);
+}
+
+function resolveDb(env: WorkersEnv, injectedDb?: DataStore): DataStore {
+  if (injectedDb) return injectedDb;
+  if (!env.DB) {
+    throw new ConfigMissingError(['DB'], 503);
+  }
+  return new D1DatabaseStore(env.DB);
 }
 
 export async function handleApiRequest(
   request: Request,
   env: WorkersEnv,
-  injectedDb?: FirestoreStore
+  injectedDb?: DataStore
 ): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname;
@@ -199,25 +197,48 @@ export async function handleApiRequest(
     return new Response(null, { status: 204, headers: buildCorsHeaders(corsOrigin) });
   }
 
-  // Health probe (no-store boolean secret readiness; never exposes secret values)
+  // Health probe (no-store boolean readiness flags; never exposes values)
   if (path === '/api/health' && method === 'GET') {
-    const secrets = getRequiredEnvPresence(env);
-    const missing = REQUIRED_RUNTIME_SECRETS.filter((key) => !secrets[key]);
+    const adminEmailOk = hasEnvValue(env.ADMIN_EMAIL);
+    const projectIdOk = hasValidProjectId(env.FIREBASE_PROJECT_ID);
+    const dbOk = hasDbBinding(env, injectedDb);
     return jsonResponse(
       {
-        ok: missing.length === 0,
-        runtime: 'cloudflare-workers',
-        plan: 'firebase-spark',
-        ...secrets,
-        secrets,
-        missing,
+        ok: adminEmailOk && projectIdOk && dbOk,
+        ADMIN_EMAIL: adminEmailOk,
+        FIREBASE_PROJECT_ID: projectIdOk,
+        DB: dbOk,
       },
       200,
       corsOrigin
     );
   }
 
-  const db: FirestoreStore = injectedDb || new FirestoreRestClient(env);
+  // Explicitly reject removed Games and Gift Card routes with 404
+  if (
+    path === '/api/games' ||
+    path.startsWith('/api/games/') ||
+    path === '/api/giftcards' ||
+    path.startsWith('/api/giftcards/') ||
+    path.startsWith('/api/admin/games/') ||
+    path.startsWith('/api/admin/giftcards/')
+  ) {
+    return jsonResponse({ ok: false, error: 'Feature removed.' }, 404, corsOrigin);
+  }
+
+  let db: DataStore;
+  try {
+    db = resolveDb(env, injectedDb);
+  } catch (err) {
+    if (err instanceof ConfigMissingError) {
+      const missing = [...err.missing];
+      if (!hasValidProjectId(env.FIREBASE_PROJECT_ID)) {
+        missing.push('FIREBASE_PROJECT_ID');
+      }
+      return jsonResponse({ error: 'config_missing', missing }, 503, corsOrigin);
+    }
+    throw err;
+  }
 
   // Public leaderboard, videos, quiz catalog, and entertainment-only guest quiz check (Zero PII, Zero Points)
   if (path === '/api/leaderboard' && method === 'GET') {
@@ -250,8 +271,9 @@ export async function handleApiRequest(
       const pts = custom
         ? readPointsUnits(c, 'points_x100000', 'points_x100', settings.quizPointsPerCorrect_x100000)
         : settings.quizPointsPerCorrect_x100000;
+      const { answer_key: _a, correctIndex: _ci, ...safeChallenge } = c;
       return {
-        ...c,
+        ...safeChallenge,
         points_x100000: pts,
       };
     });
@@ -266,6 +288,48 @@ export async function handleApiRequest(
           quizAdEveryQuestions: settings.quizAdEveryQuestions,
           quizAdPlacement: settings.quizAdPlacement,
         },
+      },
+      200,
+      corsOrigin
+    );
+  }
+
+  if (path === '/api/public/catalog' && method === 'GET') {
+    const [categories, rawChallenges, videos, lb, settings] = await Promise.all([
+      db.queryActive('quiz_categories', 20),
+      db.queryActive('quiz_challenges', 60),
+      db.queryActive('video_campaigns', 24),
+      db.getDoc('leaderboards', 'weekly'),
+      getGlobalSettings(db),
+    ]);
+    const challenges = rawChallenges.map((c) => {
+      const custom = c.customPointsOverride === true;
+      const pts = custom
+        ? readPointsUnits(c, 'points_x100000', 'points_x100', settings.quizPointsPerCorrect_x100000)
+        : settings.quizPointsPerCorrect_x100000;
+      const { answer_key: _a, correctIndex: _ci, ...safeChallenge } = c;
+      return {
+        ...safeChallenge,
+        points_x100000: pts,
+      };
+    });
+    const leaderboard = Array.isArray(lb?.entries)
+      ? lb.entries.map((e) => {
+          const item = e as Record<string, unknown>;
+          return {
+            ...item,
+            points_x100000: readPointsUnits(item, 'points_x100000', 'points_x100'),
+          };
+        })
+      : [];
+    return jsonResponse(
+      {
+        ok: true,
+        categories,
+        challenges,
+        videos,
+        leaderboard,
+        settings,
       },
       200,
       corsOrigin
@@ -450,37 +514,28 @@ export async function handleApiRequest(
     }
   }
 
-  // Explicitly reject removed Games and Gift Card routes with 404
-  if (
-    path === '/api/games' ||
-    path.startsWith('/api/games/') ||
-    path === '/api/giftcards' ||
-    path.startsWith('/api/giftcards/') ||
-    path.startsWith('/api/admin/games/') ||
-    path.startsWith('/api/admin/giftcards/')
-  ) {
-    return jsonResponse({ ok: false, error: 'Feature removed.' }, 404, corsOrigin);
+  // All remaining /api/* routes strictly require valid config & verified Firebase ID Token
+  const missingConfig: string[] = [];
+  if (!hasDbBinding(env, injectedDb)) missingConfig.push('DB');
+  if (!hasValidProjectId(env.FIREBASE_PROJECT_ID)) missingConfig.push('FIREBASE_PROJECT_ID');
+  if (missingConfig.length > 0) {
+    return jsonResponse(
+      {
+        ok: false,
+        error: 'config_missing',
+        missing: missingConfig,
+      },
+      503,
+      corsOrigin
+    );
   }
 
-  // All remaining /api/* routes strictly require a verified Firebase ID Token (Guests blocked with 401)
   const authHeader = request.headers.get('Authorization');
   if (!authHeader || !authHeader.startsWith('Bearer ')) {
     return jsonResponse({ ok: false, error: 'Unauthorized: Missing Bearer token.' }, 401, corsOrigin);
   }
 
   const clientIp = request.headers.get('CF-Connecting-IP') || 'unknown';
-  if (!hasEnvValue(env.FIREBASE_PROJECT_ID)) {
-    return jsonResponse(
-      {
-        ok: false,
-        code: 'FIREBASE_SA_NOT_CONFIGURED',
-        error: 'config_missing: FIREBASE_PROJECT_ID',
-        missing: ['FIREBASE_PROJECT_ID'],
-      },
-      503,
-      corsOrigin
-    );
-  }
 
   let authUser: VerifiedFirebaseToken;
   try {
@@ -504,25 +559,37 @@ export async function handleApiRequest(
   }
 
   try {
-    // 1. Auth Profile Initialization
+    // 1. Auth Profile Initialization & Update
     if (path === '/api/auth/profile' && method === 'POST') {
       const body = (await request.json().catch(() => ({}))) as { referralCode?: string };
-      const existing = await db.getDoc('users', authUser.uid);
+      let userDoc = await db.getDoc('users', authUser.uid);
       const nowIso = new Date().toISOString();
-      if (!existing) {
+      if (!userDoc) {
         const refCode = `CP${authUser.uid.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 6).padEnd(6, 'X')}`;
-        await db.setDoc('users', authUser.uid, {
+        userDoc = {
           uid: authUser.uid,
-          displayName: authUser.name || authUser.email?.split('@')[0] || 'Member',
+          displayName: (authUser.name || authUser.email?.split('@')[0] || 'RewardlyMember').slice(0, 80),
           email: authUser.email || '',
+          phone: '',
+          country: 'Bangladesh',
           language: 'en',
           referralCode: refCode,
+          referredBy: '',
+          referredByUid: '',
           status: 'active',
           role: 'user',
           emailVerified: authUser.emailVerified,
           createdAt: nowIso,
           updatedAt: nowIso,
-        });
+        };
+        await db.setDoc('users', authUser.uid, userDoc);
+      } else if (authUser.emailVerified && userDoc.emailVerified !== true) {
+        userDoc = {
+          ...userDoc,
+          emailVerified: true,
+          updatedAt: nowIso,
+        };
+        await db.setDoc('users', authUser.uid, userDoc);
       }
       const existingWallet = await db.getDoc('wallets', authUser.uid);
       const dhakaToday = getDhakaDate();
@@ -533,19 +600,71 @@ export async function handleApiRequest(
       if (body.referralCode) {
         try {
           await registerReferralLink(db, authUser.uid, body.referralCode);
+          userDoc = (await db.getDoc('users', authUser.uid)) || userDoc;
         } catch {
           // Non-fatal on profile sync if referral was already bound or invalid
         }
       }
-      return jsonResponse({ ok: true, uid: authUser.uid, wallet: normalizedWallet }, 200, corsOrigin);
+      return jsonResponse({ ok: true, uid: authUser.uid, user: userDoc, wallet: normalizedWallet }, 200, corsOrigin);
     }
 
-    // 2. Dashboard Summary
+    if (path === '/api/auth/profile' && method === 'PATCH') {
+      const body = (await request.json().catch(() => ({}))) as {
+        displayName?: string;
+        phone?: string;
+        country?: string;
+        language?: 'en' | 'bn';
+      };
+      const existing = await db.getDoc('users', authUser.uid);
+      if (!existing) {
+        return jsonResponse({ ok: false, error: 'USER_NOT_FOUND' }, 404, corsOrigin);
+      }
+      const updated = {
+        ...existing,
+        displayName:
+          body.displayName !== undefined
+            ? String(body.displayName).trim().slice(0, 80) || String(existing.displayName || 'Member')
+            : existing.displayName,
+        phone: body.phone !== undefined ? String(body.phone).trim().slice(0, 32) : existing.phone,
+        country: body.country !== undefined ? String(body.country).trim().slice(0, 64) : existing.country,
+        language: body.language === 'bn' ? 'bn' : body.language === 'en' ? 'en' : existing.language,
+        updatedAt: new Date().toISOString(),
+      };
+      await db.setDoc('users', authUser.uid, updated);
+      return jsonResponse({ ok: true, user: updated }, 200, corsOrigin);
+    }
+
+    // 2. Dashboard Summary (replaces all direct client Firestore reads)
     if (path === '/api/dashboard' && method === 'GET') {
-      const [rawWallet, rawTransactions, checkins, settings, adStatus, tvRewardsSummary] = await Promise.all([
+      const [
+        userDoc,
+        rawWallet,
+        rawTransactions,
+        quizAttempts,
+        checkins,
+        referrals,
+        myReferralRecord,
+        socialVideos,
+        recharges,
+        withdrawals,
+        adRewardRecords,
+        notifications,
+        settings,
+        adStatus,
+        tvRewardsSummary,
+      ] = await Promise.all([
+        db.getDoc('users', authUser.uid),
         db.getDoc('wallets', authUser.uid),
-        db.queryByUser('wallet_transactions', 'userId', authUser.uid, 15),
-        db.queryByUser('daily_checkins', 'userId', authUser.uid, 7),
+        db.queryByUser('wallet_transactions', 'userId', authUser.uid, 25),
+        db.queryByUser('quiz_attempts', 'userId', authUser.uid, 25),
+        db.queryByUser('daily_checkins', 'userId', authUser.uid, 14),
+        db.queryByUser('referrals', 'referrerUid', authUser.uid, 25),
+        db.getDoc('referrals', authUser.uid),
+        db.queryByUser('social_video_submissions', 'userId', authUser.uid, 20),
+        db.queryByUser('recharge_requests', 'userId', authUser.uid, 20),
+        db.queryByUser('withdrawal_requests', 'userId', authUser.uid, 20),
+        db.queryByUser('ad_reward_records', 'userId', authUser.uid, 20),
+        db.queryByUser('notifications', 'userId', authUser.uid, 25),
         getGlobalSettings(db),
         getRewardVideoStatus(db, env, authUser.uid),
         getTvRewardsSummary(db, authUser.uid),
@@ -553,7 +672,24 @@ export async function handleApiRequest(
       const wallet = rawWallet ? normalizeWalletToV2(rawWallet, authUser.uid, getDhakaDate()) : null;
       const transactions = rawTransactions.map(normalizeTransactionToV2);
       return jsonResponse(
-        { ok: true, wallet, transactions, checkins, settings, adStatus, tvRewardsSummary },
+        {
+          ok: true,
+          user: userDoc,
+          wallet,
+          transactions,
+          quizAttempts,
+          checkins,
+          referrals,
+          myReferralRecord,
+          socialVideos,
+          recharges,
+          withdrawals,
+          adRewardRecords,
+          notifications,
+          settings,
+          adStatus,
+          tvRewardsSummary,
+        },
         200,
         corsOrigin
       );
@@ -571,6 +707,21 @@ export async function handleApiRequest(
       const rawTransactions = await db.queryByUser('wallet_transactions', 'userId', authUser.uid, limitCount);
       const transactions = rawTransactions.map(normalizeTransactionToV2);
       return jsonResponse({ ok: true, transactions }, 200, corsOrigin);
+    }
+
+    // Notification read acknowledgement
+    const notifReadMatch = path.match(/^\/api\/notifications\/([a-zA-Z0-9_-]+)\/read$/);
+    if (notifReadMatch && method === 'POST') {
+      const notifId = notifReadMatch[1];
+      if (db instanceof D1DatabaseStore) {
+        await db.markNotificationRead(authUser.uid, notifId);
+      } else {
+        const existing = await db.getDoc('notifications', notifId);
+        if (existing && existing.userId === authUser.uid) {
+          await db.setDoc('notifications', notifId, { ...existing, read: true });
+        }
+      }
+      return jsonResponse({ ok: true, notificationId: notifId }, 200, corsOrigin);
     }
 
     // 4. Quiz Start & Submit
@@ -649,7 +800,9 @@ export async function handleApiRequest(
         {
           ok: true,
           ...result,
-          message: `Daily login reward claimed! +${formatX100000(result.rewardPoints_x100000)} points.`,
+          message: result.deduplicated
+            ? 'Already claimed today (Asia/Dhaka).'
+            : `Daily login reward claimed! +${formatX100000(result.rewardPoints_x100000)} points.`,
         },
         200,
         corsOrigin
@@ -926,11 +1079,10 @@ export async function handleApiRequest(
         return jsonResponse(
           {
             ok: false,
-            code: 'config_missing',
-            error: 'config_missing: ADMIN_EMAIL (Admin access is not configured on the server.)',
+            error: 'config_missing',
             missing: ['ADMIN_EMAIL'],
           },
-          403,
+          503,
           corsOrigin
         );
       }
@@ -1566,9 +1718,9 @@ export async function handleApiRequest(
           adminUid: authUser.uid,
           action: 'SEED_CATALOG',
           targetPath: 'app_settings/global',
-          summary: 'Seeded initial Firestore catalog and points_x100000 economy v3 via Workers',
+          summary: 'Seeded initial Cloudflare D1 catalog and points_x100000 economy v3 via Workers',
         });
-        return jsonResponse({ ok: true, message: 'Firestore catalog seeded via Workers.' }, 200, corsOrigin);
+        return jsonResponse({ ok: true, message: 'Catalog seeded in Cloudflare D1 via Workers.' }, 200, corsOrigin);
       }
 
       // Live TV Single-Owner Admin Routes
@@ -1688,18 +1840,12 @@ export async function handleApiRequest(
 
     return jsonResponse({ ok: false, error: 'Route not found.' }, 404, corsOrigin);
   } catch (err) {
-    if (err instanceof FirebaseServiceAccountError) {
-      const missingList = err.missing.length > 0 ? err.missing : undefined;
+    if (err instanceof ConfigMissingError) {
       return jsonResponse(
         {
           ok: false,
-          code: err.code,
-          error:
-            err.code === 'FIREBASE_SA_NOT_CONFIGURED' && missingList
-              ? `config_missing: ${missingList.join(', ')}`
-              : err.message,
-          message: err.message,
-          ...(missingList ? { missing: missingList } : {}),
+          error: 'config_missing',
+          missing: err.missing,
         },
         err.httpStatus,
         corsOrigin

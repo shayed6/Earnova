@@ -1,4 +1,4 @@
-import { AtomicWrite, FirestoreStore } from '../repositories/firestoreRest';
+import { AtomicWrite, DataStore } from '../repositories/d1Store';
 import { applyAtomicWalletLedger, formatX100000, getDhakaDate } from './rewardEngine';
 
 export type TvCategoryName =
@@ -171,7 +171,7 @@ export const DEFAULT_TV_SETTINGS = {
 
 // Short-lived per-store public read cache (avoids Firestore Spark read spikes; invalidated on admin writes)
 const publicBundleCache = new WeakMap<
-  FirestoreStore,
+  DataStore,
   {
     expiresAt: number;
     channels: Array<Record<string, unknown>>;
@@ -183,7 +183,7 @@ const publicBundleCache = new WeakMap<
 
 const PUBLIC_CACHE_TTL_MS = 15_000;
 
-export function invalidateLiveTvCache(db: FirestoreStore): void {
+export function invalidateLiveTvCache(db: DataStore): void {
   publicBundleCache.delete(db);
 }
 
@@ -396,7 +396,7 @@ export function toPublicTvChannel(doc: Record<string, unknown>): Record<string, 
   return publicDoc;
 }
 
-export async function getTvSettings(db: FirestoreStore): Promise<Record<string, unknown>> {
+export async function getTvSettings(db: DataStore): Promise<Record<string, unknown>> {
   const doc = await db.getDoc('tvSettings', 'global');
   if (!doc) {
     return {
@@ -435,7 +435,7 @@ export async function getTvSettings(db: FirestoreStore): Promise<Record<string, 
   };
 }
 
-export async function getTvCategories(db: FirestoreStore): Promise<Array<Record<string, unknown>>> {
+export async function getTvCategories(db: DataStore): Promise<Array<Record<string, unknown>>> {
   const stored = await db.listCollection('tvCategories', 30);
   if (stored.length === 0) {
     return LIVE_TV_CATEGORIES.map((c) => ({ ...c }));
@@ -451,7 +451,7 @@ export async function getTvCategories(db: FirestoreStore): Promise<Array<Record<
   return Array.from(byId.values()).sort((a, b) => Number(a.sortOrder ?? 99) - Number(b.sortOrder ?? 99));
 }
 
-export async function getTvAdvertisements(db: FirestoreStore): Promise<Array<Record<string, unknown>>> {
+export async function getTvAdvertisements(db: DataStore): Promise<Array<Record<string, unknown>>> {
   const stored = await db.listCollection('tvAdvertisements', 20);
   const byId = new Map<string, Record<string, unknown>>();
   const nowIso = new Date().toISOString();
@@ -469,7 +469,7 @@ export async function getTvAdvertisements(db: FirestoreStore): Promise<Array<Rec
   );
 }
 
-export async function getPublicLiveTvBundle(db: FirestoreStore): Promise<{
+export async function getPublicLiveTvBundle(db: DataStore): Promise<{
   channels: Array<Record<string, unknown>>;
   categories: Array<Record<string, unknown>>;
   advertisements: Array<Record<string, unknown>>;
@@ -537,7 +537,7 @@ export async function getPublicLiveTvBundle(db: FirestoreStore): Promise<{
 }
 
 export async function getPublicTvChannelById(
-  db: FirestoreStore,
+  db: DataStore,
   channelId: string
 ): Promise<Record<string, unknown> | null> {
   const bundle = await getPublicLiveTvBundle(db);
@@ -545,7 +545,7 @@ export async function getPublicTvChannelById(
 }
 
 export async function upsertAdminTvChannel(
-  db: FirestoreStore,
+  db: DataStore,
   rawPayload: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
   const nowIso = new Date().toISOString();
@@ -646,7 +646,7 @@ export async function upsertAdminTvChannel(
 }
 
 export async function verifyChannelOfficialSource(
-  db: FirestoreStore,
+  db: DataStore,
   channelId: string
 ): Promise<{
   channel: Record<string, unknown>;
@@ -750,7 +750,7 @@ export function validateTvAdConfiguration(rawConfig: unknown): {
 }
 
 export async function updateTvAdvertisements(
-  db: FirestoreStore,
+  db: DataStore,
   items: Array<Record<string, unknown>>
 ): Promise<Array<Record<string, unknown>>> {
   const existingAds = await getTvAdvertisements(db);
@@ -806,7 +806,7 @@ export async function updateTvAdvertisements(
 }
 
 export async function updateTvGlobalSettings(
-  db: FirestoreStore,
+  db: DataStore,
   payload: Record<string, unknown>
 ): Promise<Record<string, unknown>> {
   const current = await getTvSettings(db);
@@ -866,7 +866,7 @@ export async function updateTvGlobalSettings(
 }
 
 export async function recordTvPlaybackEvent(
-  db: FirestoreStore,
+  db: DataStore,
   payload: {
     channelId: string;
     deviceType: TvDeviceType;
@@ -906,7 +906,7 @@ export async function recordTvPlaybackEvent(
   return doc;
 }
 
-export async function getAdminTvOverview(db: FirestoreStore): Promise<{
+export async function getAdminTvOverview(db: DataStore): Promise<{
   channels: Array<Record<string, unknown>>;
   categories: Array<Record<string, unknown>>;
   advertisements: Array<Record<string, unknown>>;
@@ -1051,7 +1051,7 @@ function normalizeTvUserProgress(
 }
 
 export async function getTvRewardsSummary(
-  db: FirestoreStore,
+  db: DataStore,
   uid: string,
   dhakaDateOverride?: string
 ) {
@@ -1100,7 +1100,7 @@ export async function getTvRewardsSummary(
 }
 
 export async function startTvViewingSession(
-  db: FirestoreStore,
+  db: DataStore,
   uid: string,
   params: {
     channelId: string;
@@ -1180,7 +1180,7 @@ export async function startTvViewingSession(
 }
 
 export async function processTvViewingSlice(
-  db: FirestoreStore,
+  db: DataStore,
   uid: string,
   params: {
     sessionId: string;

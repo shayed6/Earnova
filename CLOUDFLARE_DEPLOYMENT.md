@@ -1,35 +1,56 @@
-# Cloudflare Deployment & Firebase Spark Integration Guide
+# Cloudflare Deployment & D1 Integration Guide
 
 ## 1. Architecture Summary
 - **Frontend Hosting**: Cloudflare Workers Static Assets (`wrangler.toml` with `not_found_handling = "single-page-application"`) + `public/_headers`
 - **Backend API**: Cloudflare Workers (`workers/src/index.ts`, `workers/src/router.ts`, `run_worker_first = ["/api/*"]`)
-- **Authentication & Database**: Firebase Authentication + Cloud Firestore (**Spark Free Plan**, zero Blaze plan required)
+- **Authentication**: Firebase Authentication (RS256 ID tokens verified directly by the Worker via Google's public X.509 certificates — no Service Account keys required)
+- **Database**: Cloudflare D1 (`rewardly`, bound as `DB` via `[[d1_databases]]` in `wrangler.toml`, schema in `migrations/0001_initial.sql`)
 
 ---
 
-## 2. Environment Variables & Secrets Setup
+## 2. Cloudflare D1 Setup & Migrations
+
+```bash
+# 1. Create the D1 database
+npx wrangler d1 create rewardly
+
+# 2. Paste the returned database_id into wrangler.toml under [[d1_databases]]
+#    binding = "DB"
+#    database_name = "rewardly"
+#    database_id = "<YOUR_D1_DATABASE_ID>"
+
+# 3. Apply SQL migrations to remote D1
+npx wrangler d1 migrations apply rewardly --remote
+```
+
+---
+
+## 3. Environment Variables & Secrets Setup
 
 ### Authoritative Production Worker
 - **Worker Name**: `earnova` (`wrangler.toml`)
 - **Production Worker URL**: `https://earnova.quizze.workers.dev`
-- **Admin Route**: `/rw-ops-9x4k` (single-owner Admin enforced via `ADMIN_EMAIL` secret)
+- **Admin Route**: `/rw-ops-9x4k` (single-owner Admin enforced server-side via `ADMIN_EMAIL` secret + verified Firebase ID token `email_verified = true`)
 
-### Frontend Build Variables (Cloudflare Pages / Vite)
-Set in Cloudflare Dashboard -> Pages / Workers -> **Settings -> Environment Variables**:
-- `VITE_WORKERS_API_URL` = `https://earnova.quizze.workers.dev` (required when frontend is hosted on AI Studio, Cloudflare Pages, or custom domains; also defaults to `https://earnova.quizze.workers.dev` in `src/services/workersApi.ts`)
+### Frontend Build Variables (Vite / Workers Static Assets)
+Set in Cloudflare Dashboard -> **Settings -> Environment Variables** (or `.env`):
+- `VITE_WORKERS_API_URL` = `https://earnova.quizze.workers.dev`
+- `VITE_FIREBASE_API_KEY` (optional override; falls back to `firebase-applet-config.json`)
+- `VITE_FIREBASE_AUTH_DOMAIN`
+- `VITE_FIREBASE_PROJECT_ID`
+- `VITE_FIREBASE_STORAGE_BUCKET`
+- `VITE_FIREBASE_MESSAGING_SENDER_ID`
+- `VITE_FIREBASE_APP_ID`
+- `VITE_FIREBASE_MEASUREMENT_ID`
 - `VITE_TURNSTILE_SITE_KEY` (optional Cloudflare Turnstile public key)
 - `VITE_APP_CHECK_SITE_KEY` (optional Firebase App Check reCAPTCHA v3 key)
 
-### Backend Secrets (Cloudflare Workers — NEVER expose to frontend)
-Create a Google Cloud Service Account with `Cloud Datastore User` (`roles/datastore.user`) on Firebase project `isometric-hub-3c62s`, download the JSON key, and store the required secrets on the `earnova` Worker (via **Cloudflare Dashboard -> Workers & Pages -> earnova -> Settings -> Variables and Secrets** or Wrangler CLI):
+### Backend Secrets (Cloudflare Workers — Secret type ONLY, NEVER expose to frontend)
+Configure on the `earnova` Worker via **Cloudflare Dashboard -> Workers & Pages -> earnova -> Settings -> Variables and Secrets** (add as **Secret**, NOT Variable) or via Wrangler CLI:
 - `ADMIN_EMAIL`: Single authorized administrator email
-- `FIREBASE_SA_CLIENT_EMAIL`: `client_email` field from your Service Account JSON
-- `FIREBASE_SA_PRIVATE_KEY`: `private_key` field from your Service Account JSON (`-----BEGIN PRIVATE KEY-----...-----END PRIVATE KEY-----`; both literal `\n` escapes and multiline PEM newlines are handled automatically)
 
 ```bash
 npx wrangler secret put ADMIN_EMAIL --config wrangler.toml
-npx wrangler secret put FIREBASE_SA_CLIENT_EMAIL --config wrangler.toml
-npx wrangler secret put FIREBASE_SA_PRIVATE_KEY --config wrangler.toml
 ```
 Optional third-party API secrets:
 ```bash
@@ -40,49 +61,41 @@ npx wrangler secret put AD_PROVIDER_HMAC_SECRET --config wrangler.toml
 
 ---
 
-## 3. Build & Deployment Commands
+## 4. Build & Deployment Commands
 
-### Deploy Production to `earnova` (Workers + Static SPA Assets)
-Do **not** deploy to `crestpoints-rewards` or create duplicate preview Workers. Deploy directly from the project root:
+Deploy directly from the project root:
 ```bash
-npm install
-npm run build
+bun install
+bun run build
 npm --prefix workers install
 npm --prefix workers run typecheck
 npx tsx --test workers/tests/*.test.ts
 npx wrangler deploy --config wrangler.toml
 ```
 
-### Deploy Firestore Rules & Indexes (Spark Plan CLI)
-```bash
-firebase deploy --only firestore:rules,firestore:indexes
-```
-
 ---
 
-## 4. Custom Domain, DNS, SSL & CORS
-1. In **Cloudflare Dashboard -> Workers & Pages -> earnova -> Settings -> Domains & Routes**, manage `https://earnova.quizze.workers.dev` or any custom domain (e.g., `app.yourdomain.com`).
+## 5. Custom Domain, DNS, SSL & CORS
+1. In **Cloudflare Dashboard -> Workers & Pages -> earnova -> Settings -> Domains & Routes**, manage `https://earnova.quizze.workers.dev` or any custom domain.
 2. Ensure Cloudflare DNS proxy (orange cloud) is enabled and SSL/TLS mode is **Full (strict)**.
 3. Ensure all active frontend origins are listed in:
-   - `ALLOWED_ORIGINS` in `wrangler.toml` (currently includes `https://earnova.quizze.workers.dev`, `https://earnova.pages.dev`, `https://crestpoints.pages.dev`, AI Studio preview origins, and `http://localhost:3000`)
+   - `ALLOWED_ORIGINS` in `wrangler.toml`
    - **Firebase Console -> Authentication -> Settings -> Authorized domains**
 
 ---
 
-## 5. Caching & Security Rules
-- `public/_headers` enforces `Cache-Control: no-store, no-cache, must-revalidate, private` on `/api/*` so wallet, profile, auth, and ledger responses are **never cached** at the Cloudflare edge.
+## 6. Caching & Security Rules
+- `public/_headers` enforces `Cache-Control: no-store, no-cache, must-revalidate, private` on `/api/*` so wallet, profile, auth, health, and ledger responses are **never cached** at the Cloudflare edge.
 - `/assets/*` uses `Cache-Control: public, max-age=31536000, immutable`.
 - Enable **Cloudflare WAF Rate Limiting** and **Bot Fight Mode** in your zone dashboard alongside Workers per-UID rate limits.
 
 ---
 
-## 6. Production Deployment Checklist
-- [ ] Confirmed `wrangler.toml` has `name = "earnova"` (not `crestpoints-rewards`)
-- [ ] Firebase Authentication **Google** & **Email/Password** providers enabled
-- [ ] Frontend domains (`earnova.quizze.workers.dev`, Pages/custom domain) added to Firebase Authorized Domains
-- [ ] `firestore.rules` & `firestore.indexes.json` deployed
-- [ ] `ADMIN_EMAIL`, `FIREBASE_SA_CLIENT_EMAIL`, and `FIREBASE_SA_PRIVATE_KEY` set via `npx wrangler secret put ... --config wrangler.toml`
-- [ ] `ALLOWED_ORIGINS` verified in `wrangler.toml`
-- [ ] Verified `https://earnova.quizze.workers.dev/api/health` returns `{"ok":true,"runtime":"cloudflare-workers","plan":"firebase-spark"}`
+## 7. Production Deployment Checklist
+- [ ] Confirmed `wrangler.toml` has `name = "earnova"`
+- [ ] Created Cloudflare D1 database `rewardly` (`npx wrangler d1 create rewardly`), updated `database_id` in `wrangler.toml`, and ran `npx wrangler d1 migrations apply rewardly --remote`
+- [ ] Firebase Authentication **Google** & **Email/Password** providers enabled and domains added to Authorized Domains
+- [ ] `ADMIN_EMAIL` configured as a **Secret** (not Variable) on Worker `earnova`
+- [ ] `ALLOWED_ORIGINS` and `FIREBASE_PROJECT_ID` verified in `wrangler.toml`
+- [ ] Verified `https://earnova.quizze.workers.dev/api/health` returns `{"ok":true,"ADMIN_EMAIL":true,"FIREBASE_PROJECT_ID":true,"DB":true}`
 - [ ] Verified `/rw-ops-9x4k` single-owner Admin login and authorization
-- [ ] Verified Firebase Spark daily quota alerts in Google Cloud Billing / Firebase Usage tab

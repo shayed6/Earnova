@@ -3,6 +3,7 @@ import {
   AdRewardRecord,
   CampaignToggles,
   CashWithdrawalRequest,
+  DailyCheckin,
   FraudAlert,
   LeaderboardEntry,
   LiveTvAdPlacementId,
@@ -14,8 +15,11 @@ import {
   LiveTvGlobalSettings,
   LiveTvPlaybackEvent,
   LiveTvPlaybackEventType,
+  NotificationItem,
   PublicVideoCampaign,
   QuizAttempt,
+  QuizCategory,
+  QuizChallenge,
   QuizAdPlacementConfig,
   RechargeRequest,
   ReferralRecord,
@@ -25,6 +29,8 @@ import {
   TvRewardLedgerEntry,
   TvRewardSummary,
   TvViewingSession,
+  UserProfile,
+  Wallet,
   WithdrawalMethodConfig,
 } from '../types/rewards';
 
@@ -48,10 +54,14 @@ async function parseWorkersResponse<T>(res: Response): Promise<T> {
     throw new Error('WORKERS_NOT_MOUNTED');
   }
 
-  const data = (await res.json()) as { ok?: boolean; error?: string } & T;
+  const data = (await res.json()) as { ok?: boolean; error?: string; missing?: string[] } & T;
   if (!res.ok || data.ok === false) {
     if (res.status === 401) {
       throw new Error('SESSION_EXPIRED');
+    }
+    if (data.error === 'config_missing') {
+      const missingList = Array.isArray(data.missing) ? data.missing.join(', ') : '';
+      throw new Error(missingList ? `config_missing: ${missingList}` : 'config_missing');
     }
     if (res.status === 403) {
       throw new Error(data.error || 'UNAUTHORIZED_ACCESS');
@@ -167,6 +177,14 @@ export interface TvSliceResponse {
 
 export const workersApi = {
   // Public Guest-Accessible Read / Entertainment Endpoints
+  getPublicCatalog: () =>
+    requestWorkersPublic<{
+      categories: QuizCategory[];
+      challenges: QuizChallenge[];
+      videos: PublicVideoCampaign[];
+      leaderboard: LeaderboardEntry[];
+      settings: Record<string, unknown>;
+    }>('/api/public/catalog', { method: 'GET' }),
   getLeaderboard: () =>
     requestWorkersPublic<{ leaderboard: LeaderboardEntry[] }>('/api/leaderboard', { method: 'GET' }),
   getPublicVideos: () =>
@@ -219,9 +237,49 @@ export const workersApi = {
 
   // Authenticated Registered User Endpoints
   syncProfile: (referralCode?: string) =>
-    requestWorkers<{ uid: string }>('/api/auth/profile', {
+    requestWorkers<{ uid: string; user?: Record<string, unknown>; wallet?: Wallet }>('/api/auth/profile', {
       method: 'POST',
       body: JSON.stringify({ referralCode }),
+    }),
+  updateProfile: (updates: Partial<Pick<UserProfile, 'displayName' | 'phone' | 'country' | 'language'>>) =>
+    requestWorkers<{ user: Record<string, unknown> }>('/api/auth/profile', {
+      method: 'PATCH',
+      body: JSON.stringify(updates),
+    }),
+  getDashboard: () =>
+    requestWorkers<{
+      user: Record<string, unknown> | null;
+      wallet: Wallet | null;
+      transactions: Array<Record<string, unknown>>;
+      quizAttempts: QuizAttempt[];
+      checkins: DailyCheckin[];
+      referrals: ReferralRecord[];
+      myReferralRecord: ReferralRecord | null;
+      socialVideos: SocialVideoSubmission[];
+      recharges: RechargeRequest[];
+      withdrawals: CashWithdrawalRequest[];
+      adRewardRecords: AdRewardRecord[];
+      notifications: NotificationItem[];
+      settings: Record<string, unknown>;
+      adStatus: {
+        providerConfigured: boolean;
+        providerAvailable?: boolean;
+        campaignEnabled: boolean;
+        dailyLimitReached?: boolean;
+        rewardPerVideo_x100000: number;
+        dailyLimit: number;
+        dailyMaxPoints_x100000: number;
+        videosCompletedToday: number;
+        remainingVideosToday: number;
+        pointsEarnedToday_x100000: number;
+        dhakaDate: string;
+        resetNotice: string;
+      };
+      tvRewardsSummary: TvRewardSummary;
+    }>('/api/dashboard', { method: 'GET' }),
+  markNotificationRead: (notificationId: string) =>
+    requestWorkers<{ notificationId: string }>(`/api/notifications/${encodeURIComponent(notificationId)}/read`, {
+      method: 'POST',
     }),
   submitQuiz: (questionId: string, selectedIndex: number, durationMs: number) =>
     requestWorkers<{
@@ -259,7 +317,14 @@ export const workersApi = {
       requiresSsvCallback: boolean;
     }>('/api/ads/preflight', { method: 'POST' }),
   claimCheckin: () =>
-    requestWorkers<{ streakCount: number; rewardPoints_x100000: number; message: string }>('/api/checkin/claim', {
+    requestWorkers<{
+      streakCount: number;
+      rewardPoints_x100000: number;
+      pointsAwarded_x100000?: number;
+      deduplicated?: boolean;
+      alreadyClaimed?: boolean;
+      message: string;
+    }>('/api/checkin/claim', {
       method: 'POST',
     }),
   getReferrals: () =>

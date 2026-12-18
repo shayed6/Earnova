@@ -130,10 +130,10 @@ export const GuestHomeView: React.FC = () => {
               <Link
                 key={`${item.to}-${item.title}`}
                 to={item.to}
-                className="glass-surface rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3 hover:border-[#2878F0]/40 hover:shadow-md transition-all group"
+                className="glass-surface rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3 transition-all duration-300 ease-out hover:scale-[1.02] hover:-translate-y-0.5 hover:border-[#2878F0]/45 hover:shadow-[0_18px_36px_-12px_rgba(23,78,166,0.22)] active:scale-[0.99] motion-reduce:transform-none group"
               >
                 <div className="space-y-2.5">
-                  <div className="w-10 h-10 rounded-xl bg-[#EAF1FC] text-[#174EA6] group-hover:bg-[#2878F0] group-hover:text-white flex items-center justify-center transition-colors">
+                  <div className="w-10 h-10 rounded-xl bg-[#EAF1FC] text-[#174EA6] group-hover:bg-[#2878F0] group-hover:text-white flex items-center justify-center transition-colors duration-300">
                     <Icon className="w-5 h-5" />
                   </div>
                   <div>
@@ -208,10 +208,10 @@ export const GuestHomeView: React.FC = () => {
                 key={cat.id}
                 type="button"
                 onClick={() => navigate(`/quiz?category=${encodeURIComponent(cat.id)}`)}
-                className="glass-surface rounded-2xl p-4 sm:p-5 text-left hover:border-[#2878F0]/40 hover:shadow-md transition-all group"
+                className="glass-surface rounded-2xl p-4 sm:p-5 text-left transition-all duration-300 ease-out hover:scale-[1.02] hover:-translate-y-0.5 hover:border-[#2878F0]/45 hover:shadow-[0_18px_36px_-12px_rgba(23,78,166,0.22)] active:scale-[0.99] motion-reduce:transform-none group"
               >
                 <div className="flex items-center justify-between mb-3">
-                  <div className="w-10 h-10 rounded-xl bg-[#EAF1FC] text-[#174EA6] group-hover:bg-[#2878F0] group-hover:text-white flex items-center justify-center transition-colors">
+                  <div className="w-10 h-10 rounded-xl bg-[#EAF1FC] text-[#174EA6] group-hover:bg-[#2878F0] group-hover:text-white flex items-center justify-center transition-colors duration-300">
                     <HelpCircle className="w-5 h-5" />
                   </div>
                   <span className="text-xs font-mono font-semibold text-[#174EA6] tabular-nums">
@@ -246,7 +246,7 @@ export const GuestHomeView: React.FC = () => {
             <Link
               key={vid.id}
               to="/videos"
-              className="glass-surface rounded-2xl p-5 hover:border-[#2878F0]/40 transition-all flex flex-col justify-between gap-4"
+              className="glass-surface rounded-2xl p-5 flex flex-col justify-between gap-4 transition-all duration-300 ease-out hover:scale-[1.02] hover:-translate-y-0.5 hover:border-[#2878F0]/45 hover:shadow-[0_18px_36px_-12px_rgba(23,78,166,0.22)] active:scale-[0.99] motion-reduce:transform-none"
             >
               <div>
                 <div className="text-[11px] font-semibold text-[#174EA6] mb-1.5">

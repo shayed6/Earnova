@@ -473,10 +473,10 @@ export const AdminDashboardView: React.FC = () => {
                 key={mod.id}
                 type="button"
                 onClick={() => setSection(mod.id)}
-                className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition ${
+                className={`flex flex-col justify-between rounded-xl border p-3.5 text-left transition-all duration-300 ease-out hover:scale-[1.02] hover:-translate-y-0.5 hover:shadow-[0_14px_28px_-10px_rgba(23,78,166,0.20)] active:scale-[0.99] motion-reduce:transform-none ${
                   active
                     ? 'border-[#174EA6] bg-[#EAF1FC] shadow-sm'
-                    : 'border-slate-200 bg-slate-50/60 hover:border-slate-300 hover:bg-white'
+                    : 'border-slate-200 bg-slate-50/60 hover:border-[#2878F0]/40 hover:bg-white'
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
@@ -557,7 +557,7 @@ export const AdminDashboardView: React.FC = () => {
       {section === 'overview' && (
         <div className="space-y-6">
           <div className="grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-4">
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <div className="rounded-xl border border-slate-200 bg-white p-5 transition-all duration-300 ease-out hover:scale-[1.02] hover:-translate-y-0.5 hover:border-[#2878F0]/35 hover:shadow-md motion-reduce:transform-none">
               <p className="text-xs font-medium text-slate-500">Total Points Issued</p>
               <p className="mt-1 text-2xl font-bold text-[#0B1F45] tabular-nums">
                 {formatPointsX100000(adminAnalytics.totalIssuedPoints_x100000)} pts
@@ -566,21 +566,21 @@ export const AdminDashboardView: React.FC = () => {
                 ≈ ৳{formatBdtAmount(pointsX100000ToBdtExact(adminAnalytics.totalIssuedPoints_x100000, effectiveRate))}
               </p>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <div className="rounded-xl border border-slate-200 bg-white p-5 transition-all duration-300 ease-out hover:scale-[1.02] hover:-translate-y-0.5 hover:border-[#2878F0]/35 hover:shadow-md motion-reduce:transform-none">
               <p className="text-xs font-medium text-slate-500">Pending Mobile Recharges</p>
               <p className="mt-1 text-2xl font-bold text-amber-600 tabular-nums">
                 {pendingRechargesCount}
               </p>
               <p className="mt-1 text-xs text-slate-500">Min 10,000 pts (৳50)</p>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <div className="rounded-xl border border-slate-200 bg-white p-5 transition-all duration-300 ease-out hover:scale-[1.02] hover:-translate-y-0.5 hover:border-[#2878F0]/35 hover:shadow-md motion-reduce:transform-none">
               <p className="text-xs font-medium text-slate-500">Pending Cash Withdrawals</p>
               <p className="mt-1 text-2xl font-bold text-amber-600 tabular-nums">
                 {pendingWithdrawalsCount}
               </p>
               <p className="mt-1 text-xs text-slate-500">Min 100,000 pts (৳500)</p>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-5">
+            <div className="rounded-xl border border-slate-200 bg-white p-5 transition-all duration-300 ease-out hover:scale-[1.02] hover:-translate-y-0.5 hover:border-[#2878F0]/35 hover:shadow-md motion-reduce:transform-none">
               <p className="text-xs font-medium text-slate-500">Open Security Alerts</p>
               <p className="mt-1 text-2xl font-bold text-rose-600 tabular-nums">{openFraudCount}</p>
               <p className="mt-1 text-xs text-slate-500">
@@ -595,7 +595,7 @@ export const AdminDashboardView: React.FC = () => {
               {BREAKDOWN_LABELS.map((item) => {
                 const pts = adminAnalytics.breakdown_x100000[item.key] || 0;
                 return (
-                  <div key={item.key} className="rounded-lg border border-slate-100 bg-slate-50 p-3">
+                  <div key={item.key} className="rounded-lg border border-slate-100 bg-slate-50 p-3 transition-all duration-300 ease-out hover:scale-[1.02] hover:-translate-y-0.5 hover:border-[#2878F0]/30 hover:bg-white hover:shadow-md motion-reduce:transform-none">
                     <p className="text-xs text-slate-500">{item.label}</p>
                     <p className="mt-1 text-base font-bold text-[#0B1F45] tabular-nums">
                       {formatPointsX100000(pts)} pts
@@ -1755,7 +1755,7 @@ export const AdminDashboardView: React.FC = () => {
               {BREAKDOWN_LABELS.map((item) => {
                 const pts = adminAnalytics.breakdown_x100000[item.key] || 0;
                 return (
-                  <div key={item.key} className="rounded-lg border border-slate-200 p-3.5">
+                  <div key={item.key} className="rounded-lg border border-slate-200 p-3.5 transition-all duration-300 ease-out hover:scale-[1.02] hover:-translate-y-0.5 hover:border-[#2878F0]/35 hover:shadow-md motion-reduce:transform-none">
                     <p className="text-xs text-slate-500">{item.label}</p>
                     <p className="mt-1 text-lg font-bold text-[#0B1F45] tabular-nums">
                       {formatPointsX100000(pts)} pts

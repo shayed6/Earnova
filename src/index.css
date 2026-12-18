@@ -32,24 +32,26 @@
   }
 }
 
-.glass-surface {
-  background: rgba(255, 255, 255, 0.86);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
-  border: 1px solid rgba(23, 78, 166, 0.10);
-  box-shadow: 0 10px 30px -12px rgba(11, 31, 69, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
-}
+@layer components {
+  .glass-surface {
+    background: rgba(255, 255, 255, 0.86);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border: 1px solid rgba(23, 78, 166, 0.10);
+    box-shadow: 0 10px 30px -12px rgba(11, 31, 69, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  }
 
-.glossy-navy-card {
-  background: linear-gradient(135deg, #0B1F45 0%, #174EA6 62%, #2878F0 100%);
-  box-shadow: 0 20px 44px -16px rgba(11, 31, 69, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.24);
-}
+  .glossy-navy-card {
+    background: linear-gradient(135deg, #0B1F45 0%, #174EA6 62%, #2878F0 100%);
+    box-shadow: 0 20px 44px -16px rgba(11, 31, 69, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  }
 
-.glossy-primary-btn {
-  background: linear-gradient(135deg, #174EA6 0%, #2878F0 100%);
-  box-shadow: 0 8px 20px -6px rgba(40, 120, 240, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.3);
-}
+  .glossy-primary-btn {
+    background: linear-gradient(135deg, #174EA6 0%, #2878F0 100%);
+    box-shadow: 0 8px 20px -6px rgba(40, 120, 240, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  }
 
-.glossy-primary-btn:hover {
-  background: linear-gradient(135deg, #0B1F45 0%, #174EA6 100%);
+  .glossy-primary-btn:hover {
+    background: linear-gradient(135deg, #0B1F45 0%, #174EA6 100%);
+  }
 }

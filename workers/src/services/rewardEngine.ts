@@ -1,4 +1,4 @@
-import { AtomicWrite, FirestoreStore, WorkersEnv } from '../repositories/firestoreRest';
+import { AtomicWrite, DataStore, WorkersEnv } from '../repositories/d1Store';
 import { fetchOfficialSocialMetrics, SocialMetricResult, SupportedPlatform } from './socialAdapters';
 
 export const POINTS_SCALE = 100000;
@@ -281,7 +281,7 @@ export function getDhakaDate(date = new Date()): string {
   }).format(date);
 }
 
-export async function getGlobalSettings(db: FirestoreStore): Promise<GlobalRewardSettings> {
+export async function getGlobalSettings(db: DataStore): Promise<GlobalRewardSettings> {
   const doc = (await db.getDoc('app_settings', 'global')) || {};
   const economyVersion = Number(doc.economyVersion ?? 0);
   const rawToggles = (doc.campaignToggles as Partial<CampaignToggles> | undefined) || {};
@@ -422,7 +422,7 @@ export async function getGlobalSettings(db: FirestoreStore): Promise<GlobalRewar
 }
 
 export async function applyAtomicWalletLedger(
-  db: FirestoreStore,
+  db: DataStore,
   params: {
     userId: string;
     type: WalletTransactionType;
@@ -447,89 +447,40 @@ export async function applyAtomicWalletLedger(
   }
 
   const txnId = params.idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
-  const existingWallet = await db.getDoc('wallets', params.userId);
   const dhakaToday = params.dhakaDateOverride || getDhakaDate();
-
-  const current = normalizeWalletToV2(existingWallet, params.userId, dhakaToday);
-
-  const availablePoints_x100000 =
-    Number(current.availablePoints_x100000 ?? 0) + params.pointsDelta_x100000;
-  if (availablePoints_x100000 < 0) {
-    throw new Error('INSUFFICIENT_POINTS');
-  }
-
-  const sameEarnDay = current.lastEarnedDate === dhakaToday;
-  const todayEarnedPoints_x100000 =
-    params.pointsDelta_x100000 > 0
-      ? (sameEarnDay ? Number(current.todayEarnedPoints_x100000 ?? 0) : 0) + params.pointsDelta_x100000
-      : sameEarnDay
-        ? Number(current.todayEarnedPoints_x100000 ?? 0)
-        : 0;
-
-  const sameAdDay = current.rewardedVideoDate === dhakaToday;
-  const rewardedVideosToday =
-    (sameAdDay ? Number(current.rewardedVideosToday ?? 0) : 0) + (params.adCountIncrement ?? 0);
-
   const isQualifyingCredit =
     params.pointsDelta_x100000 > 0 && QUALIFYING_REWARD_TYPES.has(params.type);
-  const qualifyingEarnedPoints_x100000 =
-    Number(current.qualifyingEarnedPoints_x100000 ?? 0) +
-    (isQualifyingCredit ? params.pointsDelta_x100000 : 0);
-
-  const lifetimeEarnedPoints_x100000 =
-    Number(current.lifetimeEarnedPoints_x100000 ?? 0) +
-    (params.pointsDelta_x100000 > 0 ? params.pointsDelta_x100000 : 0);
-
   const nowIso = new Date().toISOString();
 
-  const writes: AtomicWrite[] = [
-    ...(params.extraWrites || []),
-    {
-      collection: 'wallet_transactions',
-      docId: txnId,
-      mustNotExist: true,
-      data: {
-        transactionId: txnId,
-        userId: params.userId,
-        type: params.type,
-        points_x100000: params.pointsDelta_x100000,
-        status: params.status || 'completed',
-        source: params.source,
-        referenceId: params.referenceId,
-        idempotencyKey: params.idempotencyKey,
-        description: params.description,
-        descriptionBn: params.descriptionBn || params.description,
-        metadata: params.metadata || {},
-        createdAt: nowIso,
-      },
+  const updatedWallet = await db.applyWalletChangeBatch({
+    uid: params.userId,
+    transaction: {
+      transactionId: txnId,
+      type: params.type,
+      points_x100000: params.pointsDelta_x100000,
+      status: params.status || 'completed',
+      source: params.source,
+      referenceId: params.referenceId,
+      idempotencyKey: params.idempotencyKey,
+      description: params.description,
+      descriptionBn: params.descriptionBn || params.description,
+      metadata: params.metadata || {},
+      localDate: dhakaToday,
+      createdAt: nowIso,
     },
-    {
-      collection: 'wallets',
-      docId: params.userId,
-      data: {
-        uid: params.userId,
-        availablePoints_x100000,
-        pendingPoints_x100000: Math.max(
-          0,
-          Number(current.pendingPoints_x100000 ?? 0) + (params.pendingDelta_x100000 ?? 0)
-        ),
-        redeemedPoints_x100000: Math.max(
-          0,
-          Number(current.redeemedPoints_x100000 ?? 0) + (params.redeemedDelta_x100000 ?? 0)
-        ),
-        lifetimeEarnedPoints_x100000,
-        qualifyingEarnedPoints_x100000,
-        todayEarnedPoints_x100000,
-        lastEarnedDate: dhakaToday,
-        rewardedVideosToday,
-        rewardedVideoDate: dhakaToday,
-        precisionVersion: 2,
-        updatedAt: nowIso,
-      },
+    walletDeltas: {
+      availableDelta_x100000: params.pointsDelta_x100000,
+      pendingDelta_x100000: params.pendingDelta_x100000 ?? 0,
+      redeemedDelta_x100000: params.redeemedDelta_x100000 ?? 0,
+      lifetimeDelta_x100000: params.pointsDelta_x100000 > 0 ? params.pointsDelta_x100000 : 0,
+      qualifyingDelta_x100000: isQualifyingCredit ? params.pointsDelta_x100000 : 0,
+      todayDelta_x100000: params.pointsDelta_x100000 > 0 ? params.pointsDelta_x100000 : 0,
+      adCountIncrement: params.adCountIncrement ?? 0,
+      dhakaToday,
+      updatedAt: nowIso,
     },
-  ];
-
-  await db.commitAtomic(writes);
+    extraWrites: params.extraWrites,
+  });
 
   if (!params.skipReferralEvaluation && isQualifyingCredit) {
     await evaluateReferralQualification(db, params.userId);
@@ -537,14 +488,14 @@ export async function applyAtomicWalletLedger(
 
   return {
     transactionId: txnId,
-    availablePoints_x100000,
-    qualifyingEarnedPoints_x100000,
-    rewardedVideosToday,
+    availablePoints_x100000: Number(updatedWallet.availablePoints_x100000 ?? 0),
+    qualifyingEarnedPoints_x100000: Number(updatedWallet.qualifyingEarnedPoints_x100000 ?? 0),
+    rewardedVideosToday: Number(updatedWallet.rewardedVideosToday ?? 0),
   };
 }
 
 export async function processGuestQuizCheck(
-  db: FirestoreStore,
+  db: DataStore,
   questionId: string,
   selectedIndex: number
 ) {
@@ -570,7 +521,7 @@ export async function processGuestQuizCheck(
 }
 
 export async function processQuizSubmission(
-  db: FirestoreStore,
+  db: DataStore,
   uid: string,
   questionId: string,
   selectedIndex: number,
@@ -740,7 +691,7 @@ async function verifyHmacSha256Hex(
 }
 
 export async function getRewardVideoStatus(
-  db: FirestoreStore,
+  db: DataStore,
   env: WorkersEnv,
   uid: string,
   dhakaDateOverride?: string
@@ -777,7 +728,7 @@ export async function getRewardVideoStatus(
 }
 
 export async function preflightRewardVideoSession(
-  db: FirestoreStore,
+  db: DataStore,
   env: WorkersEnv,
   uid: string,
   dhakaDateOverride?: string
@@ -810,7 +761,7 @@ export async function preflightRewardVideoSession(
 }
 
 export async function processRewardVideoCallback(
-  db: FirestoreStore,
+  db: DataStore,
   env: WorkersEnv,
   payload: {
     userId: string;
@@ -932,7 +883,7 @@ export async function processRewardVideoCallback(
 }
 
 export async function registerReferralLink(
-  db: FirestoreStore,
+  db: DataStore,
   referredUid: string,
   referralCode: string
 ) {
@@ -1037,7 +988,7 @@ export async function registerReferralLink(
   return evaluateReferralQualification(db, referredUid);
 }
 
-export async function evaluateReferralQualification(db: FirestoreStore, referredUid: string) {
+export async function evaluateReferralQualification(db: DataStore, referredUid: string) {
   const referral = await db.getDoc('referrals', referredUid);
   if (!referral) {
     return null;
@@ -1136,7 +1087,7 @@ export async function evaluateReferralQualification(db: FirestoreStore, referred
   return rewardedDoc;
 }
 
-export async function processDailyCheckin(db: FirestoreStore, uid: string, dhakaDateOverride?: string) {
+export async function processDailyCheckin(db: DataStore, uid: string, dhakaDateOverride?: string) {
   const settings = await getGlobalSettings(db);
   if (!settings.campaignToggles.checkin) {
     throw new Error('CAMPAIGN_DISABLED');
@@ -1151,7 +1102,20 @@ export async function processDailyCheckin(db: FirestoreStore, uid: string, dhaka
   const checkinId = `chk_${uid}_${dhakaDate}`;
   const existing = await db.getDoc('daily_checkins', checkinId);
   if (existing) {
-    throw new Error('ALREADY_CHECKED_IN');
+    return {
+      dhakaDate: String(existing.dhakaDate || dhakaDate),
+      streakCount: Number(existing.streakCount ?? 1),
+      rewardPoints_x100000: readPointsUnits(
+        existing,
+        'rewardPoints_x100000',
+        'rewardPoints_x100',
+        settings.checkinDailyPoints_x100000
+      ),
+      pointsAwarded_x100000: 0,
+      bonusType: 'daily' as const,
+      deduplicated: true,
+      alreadyClaimed: true,
+    };
   }
 
   const rewardPoints_x100000 = settings.checkinDailyPoints_x100000;
@@ -1176,30 +1140,54 @@ export async function processDailyCheckin(db: FirestoreStore, uid: string, dhaka
     },
   };
 
-  const ledger = await applyAtomicWalletLedger(db, {
-    userId: uid,
-    type: 'DAILY_CHECKIN',
-    pointsDelta_x100000: rewardPoints_x100000,
-    source: 'daily_checkin',
-    referenceId: checkinId,
-    idempotencyKey: `checkin_${uid}_${dhakaDate}`,
-    description: `Daily Login Reward (${dhakaDate} Asia/Dhaka)`,
-    metadata: {
-      dhakaDate,
-      consecutiveDays,
-      bonusType: 'daily',
-    },
-    extraWrites: [checkinWrite],
-    dhakaDateOverride: dhakaDate,
-  });
+  try {
+    const ledger = await applyAtomicWalletLedger(db, {
+      userId: uid,
+      type: 'DAILY_CHECKIN',
+      pointsDelta_x100000: rewardPoints_x100000,
+      source: 'daily_checkin',
+      referenceId: checkinId,
+      idempotencyKey: `checkin_${uid}_${dhakaDate}`,
+      description: `Daily Login Reward (${dhakaDate} Asia/Dhaka)`,
+      metadata: {
+        dhakaDate,
+        consecutiveDays,
+        bonusType: 'daily',
+      },
+      extraWrites: [checkinWrite],
+      dhakaDateOverride: dhakaDate,
+    });
 
-  return {
-    dhakaDate,
-    streakCount: consecutiveDays,
-    rewardPoints_x100000,
-    bonusType: 'daily' as const,
-    transactionId: ledger.transactionId,
-  };
+    return {
+      dhakaDate,
+      streakCount: consecutiveDays,
+      rewardPoints_x100000,
+      pointsAwarded_x100000: rewardPoints_x100000,
+      bonusType: 'daily' as const,
+      transactionId: ledger.transactionId,
+      deduplicated: false,
+      alreadyClaimed: false,
+    };
+  } catch (err) {
+    if (err instanceof Error && err.message === 'ALREADY_EXISTS') {
+      const latest = await db.getDoc('daily_checkins', checkinId);
+      return {
+        dhakaDate: String(latest?.dhakaDate || dhakaDate),
+        streakCount: Number(latest?.streakCount ?? consecutiveDays),
+        rewardPoints_x100000: readPointsUnits(
+          latest,
+          'rewardPoints_x100000',
+          'rewardPoints_x100',
+          rewardPoints_x100000
+        ),
+        pointsAwarded_x100000: 0,
+        bonusType: 'daily' as const,
+        deduplicated: true,
+        alreadyClaimed: true,
+      };
+    }
+    throw err;
+  }
 }
 
 export function detectSocialPlatformAndId(rawUrl: string): {
@@ -1282,7 +1270,7 @@ export function detectSocialPlatformAndId(rawUrl: string): {
 }
 
 export async function submitSocialVideo(
-  db: FirestoreStore,
+  db: DataStore,
   uid: string,
   originalUrl: string
 ) {
@@ -1348,7 +1336,7 @@ export async function submitSocialVideo(
 }
 
 export async function getSocialVideoFeed(
-  db: FirestoreStore,
+  db: DataStore,
   params: { limit?: number; cursor?: string; seenKeys?: string[] } = {}
 ) {
   const pageSize = Math.min(10, Math.max(1, Math.floor(Number(params.limit ?? 4))));
@@ -1415,7 +1403,7 @@ export async function getSocialVideoFeed(
 }
 
 export async function processSocialSync(
-  db: FirestoreStore,
+  db: DataStore,
   env: WorkersEnv,
   submissionId: string,
   requesterUid: string,
@@ -1639,7 +1627,7 @@ function normalizeBangladeshPhone(raw: string): string {
 }
 
 async function applyAtomicPendingRefund(
-  db: FirestoreStore,
+  db: DataStore,
   params: {
     userId: string;
     refundPoints_x100000: number;
@@ -1651,54 +1639,44 @@ async function applyAtomicPendingRefund(
   }
 ) {
   const txnId = params.idempotencyKey.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 120);
-  const existingWallet = await db.getDoc('wallets', params.userId);
-  const current = normalizeWalletToV2(existingWallet, params.userId, getDhakaDate());
+  const dhakaToday = getDhakaDate();
   const nowIso = new Date().toISOString();
 
-  const writes: AtomicWrite[] = [
-    ...params.extraWrites,
-    {
-      collection: 'wallet_transactions',
-      docId: txnId,
-      mustNotExist: true,
-      data: {
-        transactionId: txnId,
-        userId: params.userId,
-        type: 'REDEMPTION',
-        points_x100000: params.refundPoints_x100000,
-        status: 'reversed',
-        source: params.source,
-        referenceId: params.referenceId,
-        idempotencyKey: params.idempotencyKey,
-        description: params.description,
-        descriptionBn: params.description,
-        metadata: { refundOf: params.referenceId },
-        createdAt: nowIso,
-      },
+  await db.applyWalletChangeBatch({
+    uid: params.userId,
+    transaction: {
+      transactionId: txnId,
+      type: 'REDEMPTION',
+      points_x100000: params.refundPoints_x100000,
+      status: 'reversed',
+      source: params.source,
+      referenceId: params.referenceId,
+      idempotencyKey: params.idempotencyKey,
+      description: params.description,
+      descriptionBn: params.description,
+      metadata: { refundOf: params.referenceId },
+      localDate: dhakaToday,
+      createdAt: nowIso,
     },
-    {
-      collection: 'wallets',
-      docId: params.userId,
-      data: {
-        ...current,
-        availablePoints_x100000:
-          Number(current.availablePoints_x100000 ?? 0) + params.refundPoints_x100000,
-        pendingPoints_x100000: Math.max(
-          0,
-          Number(current.pendingPoints_x100000 ?? 0) - params.refundPoints_x100000
-        ),
-        precisionVersion: 2,
-        updatedAt: nowIso,
-      },
+    walletDeltas: {
+      availableDelta_x100000: params.refundPoints_x100000,
+      pendingDelta_x100000: -params.refundPoints_x100000,
+      redeemedDelta_x100000: 0,
+      lifetimeDelta_x100000: 0,
+      qualifyingDelta_x100000: 0,
+      todayDelta_x100000: 0,
+      adCountIncrement: 0,
+      dhakaToday,
+      updatedAt: nowIso,
     },
-  ];
+    extraWrites: params.extraWrites,
+  });
 
-  await db.commitAtomic(writes);
   return txnId;
 }
 
 export async function requestMobileRecharge(
-  db: FirestoreStore,
+  db: DataStore,
   uid: string,
   params: {
     operator: string;
@@ -1805,7 +1783,7 @@ export async function requestMobileRecharge(
 }
 
 export async function processAdminRechargeStatus(
-  db: FirestoreStore,
+  db: DataStore,
   adminUid: string,
   reqId: string,
   params: {
@@ -1903,7 +1881,7 @@ export async function processAdminRechargeStatus(
 }
 
 export async function requestCashWithdrawal(
-  db: FirestoreStore,
+  db: DataStore,
   uid: string,
   params: {
     methodId: string;
@@ -2031,7 +2009,7 @@ export async function requestCashWithdrawal(
 }
 
 export async function processAdminWithdrawalStatus(
-  db: FirestoreStore,
+  db: DataStore,
   adminUid: string,
   withdrawalId: string,
   params: {

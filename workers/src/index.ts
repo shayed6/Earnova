@@ -1,5 +1,5 @@
 import { handleApiRequest } from './router';
-import { WorkersEnv } from './repositories/firestoreRest';
+import { WorkersEnv } from './repositories/d1Store';
 
 export default {
   async fetch(request: Request, env: WorkersEnv): Promise<Response> {
@@ -20,7 +20,6 @@ export default {
   },
 
   async scheduled(_controller: unknown, _env: WorkersEnv): Promise<void> {
-    // Runs every 6 hours via [triggers] crons in wrangler.toml.
-    // Keep scheduled work minimal to preserve Firebase Spark free daily read/write quotas.
+    // Runs every 6 hours via [triggers] crons in wrangler.toml (Cloudflare D1 backed).
   },
 };

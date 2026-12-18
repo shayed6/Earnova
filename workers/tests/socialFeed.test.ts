@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AtomicWrite, FirestoreStore, WorkersEnv } from '../src/repositories/firestoreRest';
+import { WorkersEnv } from '../src/repositories/d1Store';
 import { handleApiRequest } from '../src/router';
+import { createTestD1Store } from './helpers/testD1';
 import {
   CONFIRMED_DEFAULTS_X100000,
   getSocialVideoFeed,
@@ -34,97 +35,12 @@ import {
 } from '../../src/config/adsterra';
 import { SocialVideoSubmission } from '../../src/types/rewards';
 
-class InMemoryFirestoreStore implements FirestoreStore {
-  public collections = new Map<string, Map<string, Record<string, unknown>>>();
-
-  private col(name: string): Map<string, Record<string, unknown>> {
-    let map = this.collections.get(name);
-    if (!map) {
-      map = new Map();
-      this.collections.set(name, map);
-    }
-    return map;
-  }
-
-  async getDoc(collection: string, docId: string): Promise<Record<string, unknown> | null> {
-    const doc = this.col(collection).get(docId);
-    return doc ? structuredClone(doc) : null;
-  }
-
-  async setDoc(collection: string, docId: string, data: Record<string, unknown>): Promise<void> {
-    this.col(collection).set(docId, structuredClone(data));
-  }
-
-  async deleteDoc(collection: string, docId: string): Promise<void> {
-    this.col(collection).delete(docId);
-  }
-
-  async queryByUser(
-    collectionId: string,
-    fieldPath: string,
-    uid: string,
-    limitCount = 25
-  ): Promise<Array<Record<string, unknown>>> {
-    return Array.from(this.col(collectionId).values())
-      .filter((d) => d[fieldPath] === uid)
-      .slice(0, limitCount)
-      .map((d) => structuredClone(d));
-  }
-
-  async queryByField(
-    collectionId: string,
-    fieldPath: string,
-    value: string | boolean | number,
-    limitCount = 25
-  ): Promise<Array<Record<string, unknown>>> {
-    return Array.from(this.col(collectionId).values())
-      .filter((d) => d[fieldPath] === value)
-      .slice(0, limitCount)
-      .map((d) => structuredClone(d));
-  }
-
-  async queryActive(collectionId: string, limitCount = 30): Promise<Array<Record<string, unknown>>> {
-    return this.queryByField(collectionId, 'active', true, limitCount);
-  }
-
-  async listCollection(collectionId: string, limitCount = 100): Promise<Array<Record<string, unknown>>> {
-    return Array.from(this.col(collectionId).values())
-      .slice(0, limitCount)
-      .map((d) => structuredClone(d));
-  }
-
-  async queryPaginatedDesc(
-    collectionId: string,
-    orderField: string,
-    limitCount: number,
-    cursorValue?: string
-  ): Promise<Array<Record<string, unknown>>> {
-    return Array.from(this.col(collectionId).values())
-      .sort((a, b) => String(b[orderField] || '').localeCompare(String(a[orderField] || '')))
-      .filter((d) => (cursorValue ? String(d[orderField] || '') < cursorValue : true))
-      .slice(0, limitCount)
-      .map((d) => structuredClone(d));
-  }
-
-  async commitAtomic(writes: AtomicWrite[]): Promise<void> {
-    for (const w of writes) {
-      if (w.mustNotExist && this.col(w.collection).has(w.docId)) {
-        throw new Error('ALREADY_EXISTS');
-      }
-    }
-    for (const w of writes) {
-      this.col(w.collection).set(w.docId, structuredClone(w.data));
-    }
-  }
-}
-
 const TEST_ENV: WorkersEnv = {
   FIREBASE_PROJECT_ID: 'isometric-hub-3c62s',
-  FIRESTORE_DATABASE_ID: 'ai-studio-20cc26bf-c85e-498e-a146-465915c36306',
   YOUTUBE_DATA_API_KEY: 'test-youtube-key',
 };
 
-async function seedSocialTestUser(db: InMemoryFirestoreStore, uid: string) {
+async function seedSocialTestUser(db: ReturnType<typeof createTestD1Store>['store'], uid: string) {
   const now = new Date().toISOString();
   await db.setDoc('app_settings', 'global', {
     ...CONFIRMED_DEFAULTS_X100000,
@@ -171,7 +87,7 @@ test('1. Multi-platform embed parser generates non-autoplay official embed URLs 
 });
 
 test('2. Duplicate video submissions across URL variants and feed pages are strictly prevented', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   await seedSocialTestUser(db, 'u_dup_soc');
 
   const first = await submitSocialVideo(db, 'u_dup_soc', 'https://www.youtube.com/watch?v=M7lc1UVf-VE');
@@ -206,7 +122,7 @@ test('2. Duplicate video submissions across URL variants and feed pages are stri
 });
 
 test('3. Social Video Feed uses cursor-based pagination without loading all videos at once', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   await seedSocialTestUser(db, 'u_feed');
 
   // Seed 6 unique videos across platforms with distinct timestamps
@@ -410,7 +326,7 @@ test('4. Dedicated per-video Adsterra banner ad units are unique, exclusive to s
 });
 
 test('5. Social video rewards: 500 verified views = 30 pts, 0 on embed/submit, disabled if platform verification unavailable', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   await seedSocialTestUser(db, 'u_rew');
 
   const ytSub = await submitSocialVideo(db, 'u_rew', 'https://www.youtube.com/watch?v=aqz-KE-bpKQ');

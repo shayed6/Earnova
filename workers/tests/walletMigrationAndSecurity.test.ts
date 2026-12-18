@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AtomicWrite, FirestoreStore, WorkersEnv } from '../src/repositories/firestoreRest';
+import { WorkersEnv } from '../src/repositories/d1Store';
 import { handleApiRequest } from '../src/router';
+import { createTestD1Store } from './helpers/testD1';
 import {
   CONFIRMED_DEFAULTS_X100000,
   normalizeWalletToV2,
@@ -19,97 +20,12 @@ import {
   pointsX100000ToBdtExact,
 } from '../../src/utils/points';
 
-class InMemoryFirestoreStore implements FirestoreStore {
-  public collections = new Map<string, Map<string, Record<string, unknown>>>();
-
-  private col(name: string): Map<string, Record<string, unknown>> {
-    let map = this.collections.get(name);
-    if (!map) {
-      map = new Map();
-      this.collections.set(name, map);
-    }
-    return map;
-  }
-
-  async getDoc(collection: string, docId: string): Promise<Record<string, unknown> | null> {
-    const doc = this.col(collection).get(docId);
-    return doc ? structuredClone(doc) : null;
-  }
-
-  async setDoc(collection: string, docId: string, data: Record<string, unknown>): Promise<void> {
-    this.col(collection).set(docId, structuredClone(data));
-  }
-
-  async deleteDoc(collection: string, docId: string): Promise<void> {
-    this.col(collection).delete(docId);
-  }
-
-  async queryByUser(
-    collectionId: string,
-    fieldPath: string,
-    uid: string,
-    limitCount = 25
-  ): Promise<Array<Record<string, unknown>>> {
-    return Array.from(this.col(collectionId).values())
-      .filter((d) => d[fieldPath] === uid)
-      .slice(0, limitCount)
-      .map((d) => structuredClone(d));
-  }
-
-  async queryByField(
-    collectionId: string,
-    fieldPath: string,
-    value: string | boolean | number,
-    limitCount = 25
-  ): Promise<Array<Record<string, unknown>>> {
-    return Array.from(this.col(collectionId).values())
-      .filter((d) => d[fieldPath] === value)
-      .slice(0, limitCount)
-      .map((d) => structuredClone(d));
-  }
-
-  async queryActive(collectionId: string, limitCount = 30): Promise<Array<Record<string, unknown>>> {
-    return this.queryByField(collectionId, 'active', true, limitCount);
-  }
-
-  async listCollection(collectionId: string, limitCount = 100): Promise<Array<Record<string, unknown>>> {
-    return Array.from(this.col(collectionId).values())
-      .slice(0, limitCount)
-      .map((d) => structuredClone(d));
-  }
-
-  async queryPaginatedDesc(
-    collectionId: string,
-    orderField: string,
-    limitCount: number,
-    cursorValue?: string
-  ): Promise<Array<Record<string, unknown>>> {
-    return Array.from(this.col(collectionId).values())
-      .sort((a, b) => String(b[orderField] || '').localeCompare(String(a[orderField] || '')))
-      .filter((d) => (cursorValue ? String(d[orderField] || '') < cursorValue : true))
-      .slice(0, limitCount)
-      .map((d) => structuredClone(d));
-  }
-
-  async commitAtomic(writes: AtomicWrite[]): Promise<void> {
-    for (const w of writes) {
-      if (w.mustNotExist && this.col(w.collection).has(w.docId)) {
-        throw new Error('ALREADY_EXISTS');
-      }
-    }
-    for (const w of writes) {
-      this.col(w.collection).set(w.docId, structuredClone(w.data));
-    }
-  }
-}
-
 const TEST_ENV: WorkersEnv = {
   FIREBASE_PROJECT_ID: 'isometric-hub-3c62s',
-  FIRESTORE_DATABASE_ID: 'ai-studio-20cc26bf-c85e-498e-a146-465915c36306',
 };
 
 async function seedUserWithWallet(
-  db: InMemoryFirestoreStore,
+  db: ReturnType<typeof createTestD1Store>['store'],
   uid: string,
   availablePoints_x100000: number
 ) {
@@ -175,7 +91,7 @@ test('1. Lossless points_x100 -> points_x100000 wallet migration & exact BDT con
 });
 
 test('2. Removed Games & Gift Card endpoints reject requests cleanly', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   const removedRoutes: Array<{ method: string; path: string }> = [
     { method: 'GET', path: '/api/games/list' },
     { method: 'POST', path: '/api/games/session/start' },
@@ -198,7 +114,7 @@ test('2. Removed Games & Gift Card endpoints reject requests cleanly', async () 
 });
 
 test('3. Mobile Recharge enforces >= 10,000 pts, enabled operators, duplicate guard, hold & single refund on rejection', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   // Seed user with 25,000 pts (2,500,000,000 units)
   await seedUserWithWallet(db, 'u_rch', 2_500_000_000);
 
@@ -298,7 +214,7 @@ test('3. Mobile Recharge enforces >= 10,000 pts, enabled operators, duplicate gu
 });
 
 test('4. Cash Withdrawal: disabled-by-default methods, >= 100,000 pts rule, duplicate guard, hold & single refund on rejection', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   // Seed user with 250,000 pts (25,000,000,000 units)
   await seedUserWithWallet(db, 'u_wdr', 25_000_000_000);
 

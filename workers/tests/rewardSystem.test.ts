@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AtomicWrite, FirestoreStore, WorkersEnv } from '../src/repositories/firestoreRest';
+import { WorkersEnv } from '../src/repositories/d1Store';
 import { handleApiRequest } from '../src/router';
+import { createTestD1Store } from './helpers/testD1';
 import {
   applyAtomicWalletLedger,
   CONFIRMED_DEFAULTS_X100000,
@@ -19,101 +20,14 @@ import {
 } from '../src/services/rewardEngine';
 import { SocialMetricResult, SupportedPlatform } from '../src/services/socialAdapters';
 
-class InMemoryFirestoreStore implements FirestoreStore {
-  public collections = new Map<string, Map<string, Record<string, unknown>>>();
-
-  private col(name: string): Map<string, Record<string, unknown>> {
-    let map = this.collections.get(name);
-    if (!map) {
-      map = new Map();
-      this.collections.set(name, map);
-    }
-    return map;
-  }
-
-  async getDoc(collection: string, docId: string): Promise<Record<string, unknown> | null> {
-    const doc = this.col(collection).get(docId);
-    return doc ? structuredClone(doc) : null;
-  }
-
-  async setDoc(collection: string, docId: string, data: Record<string, unknown>): Promise<void> {
-    this.col(collection).set(docId, structuredClone(data));
-  }
-
-  async deleteDoc(collection: string, docId: string): Promise<void> {
-    this.col(collection).delete(docId);
-  }
-
-  async queryByUser(
-    collectionId: string,
-    fieldPath: string,
-    uid: string,
-    limitCount = 25
-  ): Promise<Array<Record<string, unknown>>> {
-    return Array.from(this.col(collectionId).values())
-      .filter((d) => d[fieldPath] === uid)
-      .slice(0, limitCount)
-      .map((d) => structuredClone(d));
-  }
-
-  async queryByField(
-    collectionId: string,
-    fieldPath: string,
-    value: string | boolean | number,
-    limitCount = 25
-  ): Promise<Array<Record<string, unknown>>> {
-    return Array.from(this.col(collectionId).values())
-      .filter((d) => d[fieldPath] === value)
-      .slice(0, limitCount)
-      .map((d) => structuredClone(d));
-  }
-
-  async queryActive(collectionId: string, limitCount = 30): Promise<Array<Record<string, unknown>>> {
-    return this.queryByField(collectionId, 'active', true, limitCount);
-  }
-
-  async listCollection(collectionId: string, limitCount = 100): Promise<Array<Record<string, unknown>>> {
-    return Array.from(this.col(collectionId).values())
-      .slice(0, limitCount)
-      .map((d) => structuredClone(d));
-  }
-
-  async queryPaginatedDesc(
-    collectionId: string,
-    orderField: string,
-    limitCount: number,
-    cursorValue?: string
-  ): Promise<Array<Record<string, unknown>>> {
-    return Array.from(this.col(collectionId).values())
-      .sort((a, b) => String(b[orderField] || '').localeCompare(String(a[orderField] || '')))
-      .filter((d) => (cursorValue ? String(d[orderField] || '') < cursorValue : true))
-      .slice(0, limitCount)
-      .map((d) => structuredClone(d));
-  }
-
-  async commitAtomic(writes: AtomicWrite[]): Promise<void> {
-    // Validate preconditions first
-    for (const w of writes) {
-      if (w.mustNotExist && this.col(w.collection).has(w.docId)) {
-        throw new Error('ALREADY_EXISTS');
-      }
-    }
-    // Apply all writes atomically
-    for (const w of writes) {
-      this.col(w.collection).set(w.docId, structuredClone(w.data));
-    }
-  }
-}
-
 const TEST_ENV: WorkersEnv = {
   FIREBASE_PROJECT_ID: 'isometric-hub-3c62s',
-  FIRESTORE_DATABASE_ID: 'ai-studio-20cc26bf-c85e-498e-a146-465915c36306',
   AD_PROVIDER_HMAC_SECRET: 'test-ssv-secret-key-2026',
   ADMOB_SSV_ENABLED: 'true',
   YOUTUBE_DATA_API_KEY: 'test-youtube-api-key',
 };
 
-async function seedQuizQuestions(db: InMemoryFirestoreStore, count: number) {
+async function seedQuizQuestions(db: ReturnType<typeof createTestD1Store>['store'], count: number) {
   await db.setDoc('app_settings', 'global', {
     ...CONFIRMED_DEFAULTS_X100000,
     updatedAt: new Date().toISOString(),
@@ -139,7 +53,7 @@ async function seedQuizQuestions(db: InMemoryFirestoreStore, count: number) {
   }
 }
 
-async function seedUser(db: InMemoryFirestoreStore, uid: string, referralCode: string, email?: string) {
+async function seedUser(db: ReturnType<typeof createTestD1Store>['store'], uid: string, referralCode: string, email?: string) {
   const now = new Date().toISOString();
   await db.setDoc('users', uid, {
     uid,
@@ -155,7 +69,7 @@ async function seedUser(db: InMemoryFirestoreStore, uid: string, referralCode: s
 }
 
 test('1. 1 correct quiz answer awards 0.25 points (25000 in points_x100000)', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   await seedQuizQuestions(db, 1);
   await seedUser(db, 'u1', 'RWUSER1');
 
@@ -168,7 +82,7 @@ test('1. 1 correct quiz answer awards 0.25 points (25000 in points_x100000)', as
 });
 
 test('2. 10 correct quiz answers award 2.50 points (250000 in points_x100000)', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   await seedQuizQuestions(db, 10);
   await seedUser(db, 'u2', 'RWUSER2');
 
@@ -183,7 +97,7 @@ test('2. 10 correct quiz answers award 2.50 points (250000 in points_x100000)', 
 });
 
 test('3. Wrong quiz answer awards 0 points (no negative points)', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   await seedQuizQuestions(db, 1);
   await seedUser(db, 'u3', 'RWUSER3');
 
@@ -198,7 +112,7 @@ test('3. Wrong quiz answer awards 0 points (no negative points)', async () => {
 });
 
 test('4. Guest quiz check awards 0 points with zero wallet/ledger writes', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   await seedQuizQuestions(db, 1);
 
   const res = await processGuestQuizCheck(db, 'q_1', 1);
@@ -211,7 +125,7 @@ test('4. Guest quiz check awards 0 points with zero wallet/ledger writes', async
 });
 
 test('5. 1 verified reward video awards 5 points (500000 in points_x100000)', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   await seedUser(db, 'u5', 'RWUSER5');
 
   const ts = 1765000000;
@@ -238,7 +152,7 @@ test('5. 1 verified reward video awards 5 points (500000 in points_x100000)', as
 });
 
 test('6 & 7. 5 verified reward videos award 25 pts (2500000) max and 6th same Dhaka day is rejected', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   await seedUser(db, 'u6', 'RWUSER6');
   const dhakaDate = '2026-12-07';
 
@@ -297,7 +211,7 @@ test('6 & 7. 5 verified reward videos award 25 pts (2500000) max and 6th same Dh
 });
 
 test('8. Referral below 5,000 qualifying pts stays pending; referral/admin bonuses do not qualify & redemptions do not reduce qualifying points', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   await seedUser(db, 'referrer_8', 'RWREF8');
   await seedUser(db, 'referred_8', 'RWNEW8');
 
@@ -356,7 +270,7 @@ test('8. Referral below 5,000 qualifying pts stays pending; referral/admin bonus
 });
 
 test('9 & 10. Referral reaching 5,000 qualifying pts awards exactly one 500-pt (50,000,000) bonus and duplicate evaluations do not duplicate credits', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   await seedUser(db, 'referrer_9', 'RWREF9');
   await seedUser(db, 'referred_9', 'RWNEW9');
 
@@ -410,7 +324,7 @@ test('9 & 10. Referral reaching 5,000 qualifying pts awards exactly one 500-pt (
 });
 
 test('11, 12 & 13. Social Video Sharing: 500 views -> 30 pts; 1,250 views -> 60 pts + 250 remainder; 1,500 views -> +30 pts only + 0 remainder', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   await seedUser(db, 'u11', 'RWSOC11');
 
   // Test 11: 500 views on Video A -> 30 pts (3,000,000)
@@ -459,7 +373,7 @@ test('11, 12 & 13. Social Video Sharing: 500 views -> 30 pts; 1,250 views -> 60 
 });
 
 test('14. Duplicate provider callbacks (SSV replay & repeated same-view social sync) do not award duplicate points', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   await seedUser(db, 'u14', 'RWDUP14');
 
   const sig = await signAdCallbackPayload(TEST_ENV.AD_PROVIDER_HMAC_SECRET!, {
@@ -510,7 +424,7 @@ test('14. Duplicate provider callbacks (SSV replay & repeated same-view social s
 });
 
 test('15. Unsupported social platforms (TikTok, Facebook, Instagram) remain preview_only with 0 points', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   await seedUser(db, 'u15', 'RWP15');
 
   const urls = [
@@ -540,7 +454,7 @@ test('15. Unsupported social platforms (TikTok, Facebook, Instagram) remain prev
 });
 
 test('16. Guest HTTP requests to protected endpoints return 401 Unauthorized', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   const protectedPaths: Array<{ method: string; path: string; body?: unknown }> = [
     { method: 'GET', path: '/api/wallet' },
     { method: 'POST', path: '/api/checkin/claim', body: {} },
@@ -559,9 +473,10 @@ test('16. Guest HTTP requests to protected endpoints return 401 Unauthorized', a
   }
 });
 
-test('17. Client manipulation attempts (tampered SSV signature / client wallet writes in firestore.rules) are rejected', async () => {
-  const db = new InMemoryFirestoreStore();
+test('17. Client manipulation attempts (tampered SSV signature / answer_key isolation / zero client DB writes) are rejected', async () => {
+  const { store: db } = createTestD1Store();
   await seedUser(db, 'u17', 'RWTAMP17');
+  await seedQuizQuestions(db, 1);
 
   // Forged SSV callback over HTTP without valid HMAC signature must return 403
   const tamperedReq = new Request('https://rewardly.test/api/ads/ssv-callback', {
@@ -581,20 +496,29 @@ test('17. Client manipulation attempts (tampered SSV signature / client wallet w
   const wallet = await db.getDoc('wallets', 'u17');
   assert.equal(wallet, null);
 
-  // Verify firestore.rules forbids regular client writes/updates/deletes to wallets and wallet_transactions
-  const rulesText = fs.readFileSync(path.resolve(process.cwd(), 'firestore.rules'), 'utf8');
-  assert.match(
-    rulesText,
-    /match \/wallets\/\{uid\}[\s\S]*?allow create:\s*if isValidId\(uid\) && isAdmin\(\) && isValidWallet\(incoming\(\)\);[\s\S]*?allow update:\s*if isValidId\(uid\) && isAdmin\(\) && isValidWallet\(incoming\(\)\);[\s\S]*?allow delete:\s*if false;/
+  // Public quiz catalog endpoint never returns answer_key / correctIndex to clients
+  const catalogRes = await handleApiRequest(
+    new Request('https://rewardly.test/api/public/catalog', { method: 'GET' }),
+    TEST_ENV,
+    db
   );
-  assert.match(
-    rulesText,
-    /match \/wallet_transactions\/\{transactionId\}[\s\S]*?allow create:\s*if isValidId\(transactionId\) && isAdmin\(\) && isValidWalletTransaction\(incoming\(\)\);[\s\S]*?allow update:\s*if false;[\s\S]*?allow delete:\s*if false;/
-  );
+  assert.equal(catalogRes.status, 200);
+  const catalogJson = (await catalogRes.json()) as {
+    challenges: Array<Record<string, unknown>>;
+  };
+  assert.equal(catalogJson.challenges.length, 1);
+  assert.equal('correctIndex' in catalogJson.challenges[0], false);
+  assert.equal('answer_key' in catalogJson.challenges[0], false);
+
+  // Verify frontend has zero direct Firestore imports or database writes
+  const firebaseLib = fs.readFileSync(path.resolve(process.cwd(), 'src/lib/firebase.ts'), 'utf8');
+  const rewardsCtx = fs.readFileSync(path.resolve(process.cwd(), 'src/context/RewardsContext.tsx'), 'utf8');
+  assert.equal(firebaseLib.includes('firebase/firestore'), false);
+  assert.equal(rewardsCtx.includes('firebase/firestore'), false);
 });
 
 test('18. Every successful reward produces a wallet_transactions ledger entry reconciling exactly with wallet balances', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   await seedQuizQuestions(db, 2);
   await seedUser(db, 'u18', 'RWLEDGER18');
 

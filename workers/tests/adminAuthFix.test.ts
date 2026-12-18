@@ -2,96 +2,15 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { AtomicWrite, FirestoreStore, WorkersEnv } from '../src/repositories/firestoreRest';
+import { WorkersEnv } from '../src/repositories/d1Store';
 import { handleApiRequest } from '../src/router';
+import { clearFirebaseJwkCache } from '../src/security/firebaseJwt';
 import { verifyTurnstileToken } from '../src/security/turnstile';
-
-class InMemoryStore implements FirestoreStore {
-  private collections = new Map<string, Map<string, Record<string, unknown>>>();
-
-  private col(name: string): Map<string, Record<string, unknown>> {
-    let map = this.collections.get(name);
-    if (!map) {
-      map = new Map();
-      this.collections.set(name, map);
-    }
-    return map;
-  }
-
-  async getDoc(collection: string, docId: string): Promise<Record<string, unknown> | null> {
-    const doc = this.col(collection).get(docId);
-    return doc ? structuredClone(doc) : null;
-  }
-
-  async setDoc(collection: string, docId: string, data: Record<string, unknown>): Promise<void> {
-    this.col(collection).set(docId, structuredClone(data));
-  }
-
-  async deleteDoc(collection: string, docId: string): Promise<void> {
-    this.col(collection).delete(docId);
-  }
-
-  async queryByUser(
-    collectionId: string,
-    fieldPath: string,
-    uid: string,
-    limitCount = 25
-  ): Promise<Array<Record<string, unknown>>> {
-    return Array.from(this.col(collectionId).values())
-      .filter((d) => d[fieldPath] === uid)
-      .slice(0, limitCount)
-      .map((d) => structuredClone(d));
-  }
-
-  async queryByField(
-    collectionId: string,
-    fieldPath: string,
-    value: string | boolean | number,
-    limitCount = 25
-  ): Promise<Array<Record<string, unknown>>> {
-    return Array.from(this.col(collectionId).values())
-      .filter((d) => d[fieldPath] === value)
-      .slice(0, limitCount)
-      .map((d) => structuredClone(d));
-  }
-
-  async queryActive(collectionId: string, limitCount = 30): Promise<Array<Record<string, unknown>>> {
-    return this.queryByField(collectionId, 'active', true, limitCount);
-  }
-
-  async listCollection(collectionId: string, limitCount = 100): Promise<Array<Record<string, unknown>>> {
-    return Array.from(this.col(collectionId).values())
-      .slice(0, limitCount)
-      .map((d) => structuredClone(d));
-  }
-
-  async queryPaginatedDesc(
-    collectionId: string,
-    orderField: string,
-    limitCount: number,
-    cursorValue?: string
-  ): Promise<Array<Record<string, unknown>>> {
-    return Array.from(this.col(collectionId).values())
-      .sort((a, b) => String(b[orderField] || '').localeCompare(String(a[orderField] || '')))
-      .filter((d) => (cursorValue ? String(d[orderField] || '') < cursorValue : true))
-      .slice(0, limitCount)
-      .map((d) => structuredClone(d));
-  }
-
-  async commitAtomic(writes: AtomicWrite[]): Promise<void> {
-    for (const w of writes) {
-      if (w.mustNotExist && this.col(w.collection).has(w.docId)) {
-        throw new Error('ALREADY_EXISTS');
-      }
-    }
-    for (const w of writes) {
-      this.col(w.collection).set(w.docId, structuredClone(w.data));
-    }
-  }
-}
+import { createTestD1Store } from './helpers/testD1';
+import { createFirebaseX509TestSigner } from './helpers/testJwt';
 
 const TEST_PROJECT_ID = 'isometric-hub-3c62s';
-const ADMIN_SECRET_EMAIL = 'shayedafride@gmail.com';
+const ADMIN_SECRET_EMAIL = 'test-owner-admin@example.com';
 const ALLOWED_TEST_ORIGINS = [
   'https://crestpoints.pages.dev',
   'https://earnova.quizze.workers.dev',
@@ -102,67 +21,12 @@ const ALLOWED_TEST_ORIGINS = [
 
 const TEST_ENV: WorkersEnv = {
   FIREBASE_PROJECT_ID: TEST_PROJECT_ID,
-  FIRESTORE_DATABASE_ID: 'ai-studio-20cc26bf-c85e-498e-a146-465915c36306',
   ADMIN_EMAIL: ADMIN_SECRET_EMAIL,
   ALLOWED_ORIGINS: ALLOWED_TEST_ORIGINS,
 };
 
-function toBase64Url(input: Uint8Array | string): string {
-  const buf = typeof input === 'string' ? Buffer.from(input, 'utf8') : Buffer.from(input);
-  return buf.toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-async function createSigner() {
-  const keyPair = await crypto.subtle.generateKey(
-    {
-      name: 'RSASSA-PKCS1-v1_5',
-      modulusLength: 2048,
-      publicExponent: new Uint8Array([1, 0, 1]),
-      hash: 'SHA-256',
-    },
-    true,
-    ['sign', 'verify']
-  );
-  const publicJwk = (await crypto.subtle.exportKey('jwk', keyPair.publicKey)) as Record<string, unknown>;
-  const kid = 'admin-fix-kid';
-  const jwkResponse = {
-    keys: [{ ...publicJwk, kid, alg: 'RS256', use: 'sig' }],
-  };
-
-  async function signToken(claims: {
-    sub: string;
-    email?: string;
-    email_verified?: boolean;
-    auth_time?: number;
-    iat?: number;
-    exp?: number;
-  }): Promise<string> {
-    const now = Math.floor(Date.now() / 1000);
-    const header = { alg: 'RS256', kid, typ: 'JWT' };
-    const payload = {
-      iss: `https://securetoken.google.com/${TEST_PROJECT_ID}`,
-      aud: TEST_PROJECT_ID,
-      sub: claims.sub,
-      email: claims.email,
-      email_verified: claims.email_verified ?? false,
-      auth_time: claims.auth_time ?? now,
-      iat: claims.iat ?? now,
-      exp: claims.exp ?? now + 3600,
-    };
-    const signingInput = `${toBase64Url(JSON.stringify(header))}.${toBase64Url(JSON.stringify(payload))}`;
-    const signature = await crypto.subtle.sign(
-      'RSASSA-PKCS1-v1_5',
-      keyPair.privateKey,
-      new TextEncoder().encode(signingInput)
-    );
-    return `${signingInput}.${toBase64Url(new Uint8Array(signature))}`;
-  }
-
-  return { jwkResponse, signToken };
-}
-
 test('CORS preflight OPTIONS returns 204 with empty body and proper Allow-Origin headers', async () => {
-  const db = new InMemoryStore();
+  const { store: db } = createTestD1Store();
   for (const origin of [
     'https://ais-dev-42jktaeikb7fkwviwxqrsr-764349238795.asia-northeast1.run.app',
     'https://ais-pre-42jktaeikb7fkwviwxqrsr-764349238795.asia-northeast1.run.app',
@@ -200,13 +64,14 @@ test('CORS preflight OPTIONS returns 204 with empty body and proper Allow-Origin
 });
 
 test('/api/admin/me enforces 401 on missing/invalid/expired tokens, 403 on non-admin, 200 for authorized admin, and rate limits brute force', async () => {
-  const { jwkResponse, signToken } = await createSigner();
+  clearFirebaseJwkCache();
+  const { certsResponse, signToken } = await createFirebaseX509TestSigner(TEST_PROJECT_ID, 'admin-fix-kid');
   const originalFetch = globalThis.fetch;
 
   globalThis.fetch = (async (input: RequestInfo | URL) => {
     const urlStr = typeof input === 'string' ? input : input.toString();
     if (urlStr.includes('securetoken@system.gserviceaccount.com')) {
-      return new Response(JSON.stringify(jwkResponse), {
+      return new Response(JSON.stringify(certsResponse), {
         status: 200,
         headers: { 'content-type': 'application/json', 'cache-control': 'max-age=3600' },
       });
@@ -215,7 +80,7 @@ test('/api/admin/me enforces 401 on missing/invalid/expired tokens, 403 on non-a
   }) as typeof fetch;
 
   try {
-    const db = new InMemoryStore();
+    const { store: db } = createTestD1Store();
     const now = Math.floor(Date.now() / 1000);
 
     const adminToken = await signToken({
@@ -330,6 +195,7 @@ test('/api/admin/me enforces 401 on missing/invalid/expired tokens, 403 on non-a
     assert.equal(hit429, true);
   } finally {
     globalThis.fetch = originalFetch;
+    clearFirebaseJwkCache();
   }
 });
 
@@ -374,10 +240,9 @@ test('Frontend route guard, login redirects, and worker API client wiring cover 
 });
 
 test('CORS allows PUT method and uses Rewardly default origin allowlist when ALLOWED_ORIGINS is omitted', async () => {
-  const db = new InMemoryStore();
+  const { store: db } = createTestD1Store();
   const envWithoutOrigins: WorkersEnv = {
     FIREBASE_PROJECT_ID: TEST_PROJECT_ID,
-    FIRESTORE_DATABASE_ID: 'ai-studio-20cc26bf-c85e-498e-a146-465915c36306',
     ADMIN_EMAIL: ADMIN_SECRET_EMAIL,
   };
 

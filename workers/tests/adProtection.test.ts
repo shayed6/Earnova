@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { AtomicWrite, FirestoreStore, WorkersEnv } from '../src/repositories/firestoreRest';
+import { WorkersEnv } from '../src/repositories/d1Store';
 import { handleApiRequest } from '../src/router';
+import { createTestD1Store } from './helpers/testD1';
 import {
   CONFIRMED_DEFAULTS_X100000,
   getRewardVideoStatus,
@@ -16,100 +17,14 @@ import {
 } from '../../src/utils/adBlockDetector';
 import { AdStatusSummary } from '../../src/types/rewards';
 
-class InMemoryFirestoreStore implements FirestoreStore {
-  public collections = new Map<string, Map<string, Record<string, unknown>>>();
-
-  private col(name: string): Map<string, Record<string, unknown>> {
-    let map = this.collections.get(name);
-    if (!map) {
-      map = new Map();
-      this.collections.set(name, map);
-    }
-    return map;
-  }
-
-  async getDoc(collection: string, docId: string): Promise<Record<string, unknown> | null> {
-    const doc = this.col(collection).get(docId);
-    return doc ? structuredClone(doc) : null;
-  }
-
-  async setDoc(collection: string, docId: string, data: Record<string, unknown>): Promise<void> {
-    this.col(collection).set(docId, structuredClone(data));
-  }
-
-  async deleteDoc(collection: string, docId: string): Promise<void> {
-    this.col(collection).delete(docId);
-  }
-
-  async queryByUser(
-    collectionId: string,
-    fieldPath: string,
-    uid: string,
-    limitCount = 25
-  ): Promise<Array<Record<string, unknown>>> {
-    return Array.from(this.col(collectionId).values())
-      .filter((d) => d[fieldPath] === uid)
-      .slice(0, limitCount)
-      .map((d) => structuredClone(d));
-  }
-
-  async queryByField(
-    collectionId: string,
-    fieldPath: string,
-    value: string | boolean | number,
-    limitCount = 25
-  ): Promise<Array<Record<string, unknown>>> {
-    return Array.from(this.col(collectionId).values())
-      .filter((d) => d[fieldPath] === value)
-      .slice(0, limitCount)
-      .map((d) => structuredClone(d));
-  }
-
-  async queryActive(collectionId: string, limitCount = 30): Promise<Array<Record<string, unknown>>> {
-    return this.queryByField(collectionId, 'active', true, limitCount);
-  }
-
-  async listCollection(collectionId: string, limitCount = 100): Promise<Array<Record<string, unknown>>> {
-    return Array.from(this.col(collectionId).values())
-      .slice(0, limitCount)
-      .map((d) => structuredClone(d));
-  }
-
-  async queryPaginatedDesc(
-    collectionId: string,
-    orderField: string,
-    limitCount: number,
-    cursorValue?: string
-  ): Promise<Array<Record<string, unknown>>> {
-    return Array.from(this.col(collectionId).values())
-      .sort((a, b) => String(b[orderField] || '').localeCompare(String(a[orderField] || '')))
-      .filter((d) => (cursorValue ? String(d[orderField] || '') < cursorValue : true))
-      .slice(0, limitCount)
-      .map((d) => structuredClone(d));
-  }
-
-  async commitAtomic(writes: AtomicWrite[]): Promise<void> {
-    for (const w of writes) {
-      if (w.mustNotExist && this.col(w.collection).has(w.docId)) {
-        throw new Error('ALREADY_EXISTS');
-      }
-    }
-    for (const w of writes) {
-      this.col(w.collection).set(w.docId, structuredClone(w.data));
-    }
-  }
-}
-
 const CONFIGURED_ENV: WorkersEnv = {
   FIREBASE_PROJECT_ID: 'isometric-hub-3c62s',
-  FIRESTORE_DATABASE_ID: 'ai-studio-20cc26bf-c85e-498e-a146-465915c36306',
   AD_PROVIDER_HMAC_SECRET: 'ad-protection-test-secret-2026',
   ADMOB_SSV_ENABLED: 'true',
 };
 
 const UNCONFIGURED_ENV: WorkersEnv = {
   FIREBASE_PROJECT_ID: 'isometric-hub-3c62s',
-  FIRESTORE_DATABASE_ID: 'ai-studio-20cc26bf-c85e-498e-a146-465915c36306',
 };
 
 function makeAdStatus(overrides: Partial<AdStatusSummary> = {}): AdStatusSummary {
@@ -129,7 +44,7 @@ function makeAdStatus(overrides: Partial<AdStatusSummary> = {}): AdStatusSummary
   };
 }
 
-async function seedUserAndSettings(db: InMemoryFirestoreStore, uid: string) {
+async function seedUserAndSettings(db: ReturnType<typeof createTestD1Store>['store'], uid: string) {
   const now = new Date().toISOString();
   await db.setDoc('app_settings', 'global', {
     ...CONFIRMED_DEFAULTS_X100000,
@@ -255,7 +170,7 @@ test('3. False-positive detection: handles background tabs, offline mode, missin
 });
 
 test('4. Ad provider unavailable: backend status/preflight/SSV reject cleanly with zero fake completions', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   await seedUserAndSettings(db, 'u_unconf');
 
   const status = await getRewardVideoStatus(db, UNCONFIGURED_ENV, 'u_unconf', '2026-12-07');
@@ -301,7 +216,7 @@ test('4. Ad provider unavailable: backend status/preflight/SSV reject cleanly wi
 });
 
 test('5. Provider completion verified: preflight awards 0 pts and authentic HMAC SSV callback awards 5.00 pts (500,000 x100000)', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   await seedUserAndSettings(db, 'u_ver');
 
   const preflight = await preflightRewardVideoSession(db, CONFIGURED_ENV, 'u_ver', '2026-12-07');
@@ -344,7 +259,7 @@ test('5. Provider completion verified: preflight awards 0 pts and authentic HMAC
 });
 
 test('6. Duplicate provider callback: replay with same providerTransactionId returns 409 without duplicate credit', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   await seedUserAndSettings(db, 'u_dup');
 
   const ts = 1765000700;
@@ -385,7 +300,7 @@ test('6. Duplicate provider callback: replay with same providerTransactionId ret
 });
 
 test('7. Daily reward limit reached: 5/5 Dhaka day blocks 6th preflight & SSV callback while quizzes still work', async () => {
-  const db = new InMemoryFirestoreStore();
+  const { store: db } = createTestD1Store();
   await seedUserAndSettings(db, 'u_cap');
   await db.setDoc('quiz_challenges', 'q_cap', {
     id: 'q_cap',

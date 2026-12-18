@@ -14,25 +14,7 @@ import {
   updateProfile,
   User as FirebaseUser,
 } from 'firebase/auth';
-import {
-  collection,
-  doc,
-  getDoc,
-  getDocs,
-  limit,
-  orderBy,
-  query,
-  serverTimestamp,
-  setDoc,
-  updateDoc,
-  where,
-} from 'firebase/firestore';
-import {
-  auth,
-  db,
-  handleFirestoreError,
-  OperationType,
-} from '../lib/firebase';
+import { auth } from '../lib/firebase';
 import {
   AccessPermissions,
   AppMode,
@@ -513,12 +495,10 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
       if (raw.includes('ALREADY_CHECKED_IN')) {
         return 'Already claimed today (Asia/Dhaka).';
       }
-      if (
-        raw.includes('FIREBASE_SA_NOT_CONFIGURED') ||
-        raw.includes('FIREBASE_SA_CLIENT_EMAIL and FIREBASE_SA_PRIVATE_KEY') ||
-        raw.includes('config_missing')
-      ) {
-        return 'Server configuration required: Set FIREBASE_SA_CLIENT_EMAIL and FIREBASE_SA_PRIVATE_KEY in Cloudflare Workers Secrets (earnova).';
+      if (raw.includes('config_missing')) {
+        return raw.includes('config_missing:')
+          ? `Server configuration required (${raw}). Verify Cloudflare D1 binding (DB), FIREBASE_PROJECT_ID, and ADMIN_EMAIL in Worker earnova.`
+          : 'Server configuration required: Verify Cloudflare D1 binding (DB), FIREBASE_PROJECT_ID, and ADMIN_EMAIL in Worker earnova.';
       }
       if (raw.includes('DUPLICATE_QUIZ_ATTEMPT') || raw.includes('ALREADY_EXISTS')) {
         return t.errors.duplicateQuiz;
@@ -599,57 +579,47 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
   const loadPublicCatalog = useCallback(async () => {
     try {
-      const [catSnap, chalSnap, vidSnap, settingsSnap, lbSnap] =
-        await Promise.all([
-          getDocs(query(collection(db, 'quiz_categories'), where('active', '==', true), limit(20))),
-          getDocs(query(collection(db, 'quiz_challenges'), where('active', '==', true), limit(60))),
-          getDocs(query(collection(db, 'video_campaigns'), where('active', '==', true), limit(24))),
-          getDoc(doc(db, 'app_settings', 'global')),
-          getDoc(doc(db, 'leaderboards', 'weekly')),
-        ]);
-
+      const catalog = await workersApi.getPublicCatalog();
       let normalizedSettings = INITIAL_APP_SETTINGS;
-      if (settingsSnap.exists()) {
-        normalizedSettings = normalizeSettings(settingsSnap.data() as Record<string, unknown>);
+      if (catalog.settings && Object.keys(catalog.settings).length > 0) {
+        normalizedSettings = normalizeSettings(catalog.settings);
         setSettings(normalizedSettings);
       }
-      if (!catSnap.empty) {
-        setCategories(catSnap.docs.map((d) => d.data() as QuizCategory));
+      if (Array.isArray(catalog.categories) && catalog.categories.length > 0) {
+        setCategories(catalog.categories);
       }
-      if (!chalSnap.empty) {
+      if (Array.isArray(catalog.challenges) && catalog.challenges.length > 0) {
         setChallenges(
-          chalSnap.docs.map((d) => {
-            const raw = d.data() as Record<string, unknown>;
+          catalog.challenges.map((rawItem) => {
+            const raw = rawItem as unknown as Record<string, unknown>;
             const customOverride = raw.customPointsOverride === true;
             const rawPts = readPointsUnits(raw, 'points_x100000', 'points_x100');
             return {
-              ...(raw as unknown as QuizChallenge),
-              points_x100000: customOverride && rawPts > 0
-                ? rawPts
-                : normalizedSettings.quizPointsPerCorrect_x100000,
+              ...rawItem,
+              points_x100000:
+                customOverride && rawPts > 0
+                  ? rawPts
+                  : normalizedSettings.quizPointsPerCorrect_x100000,
             };
           })
         );
       }
-      if (!vidSnap.empty) {
-        setPublicVideos(vidSnap.docs.map((d) => d.data() as PublicVideoCampaign));
+      if (Array.isArray(catalog.videos) && catalog.videos.length > 0) {
+        setPublicVideos(catalog.videos);
       }
-      if (lbSnap.exists()) {
-        const entries = lbSnap.data()?.entries;
-        if (Array.isArray(entries) && entries.length > 0) {
-          setLeaderboard(
-            entries.map((entry) => {
-              const e = entry as Record<string, unknown>;
-              return {
-                ...(e as unknown as LeaderboardEntry),
-                points_x100000: readPointsUnits(e, 'points_x100000', 'points_x100'),
-              };
-            })
-          );
-        }
+      if (Array.isArray(catalog.leaderboard) && catalog.leaderboard.length > 0) {
+        setLeaderboard(
+          catalog.leaderboard.map((entry) => {
+            const e = entry as unknown as Record<string, unknown>;
+            return {
+              ...entry,
+              points_x100000: readPointsUnits(e, 'points_x100000', 'points_x100'),
+            };
+          })
+        );
       }
     } catch {
-      // Fallback to initial public catalog constants until Admin seeds Firestore
+      // Fallback to initial public catalog constants if Workers is temporarily offline or unseeded
     }
   }, []);
 
@@ -687,369 +657,244 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
   const loadFirebaseData = useCallback(
     async (fbUser: FirebaseUser) => {
       const uid = fbUser.uid;
-      let profileData: UserProfile | null = null;
-      try {
-        const userRef = doc(db, 'users', uid);
-        const userSnap = await getDoc(userRef);
-        if (userSnap.exists()) {
-          const d = userSnap.data();
-          profileData = {
-            uid,
-            displayName: d.displayName || fbUser.displayName || 'Member',
-            email: d.email || fbUser.email || '',
-            phone: d.phone || '',
-            country: d.country || 'Bangladesh',
-            language: d.language === 'bn' ? 'bn' : 'en',
-            referralCode: d.referralCode || generateReferralCode(uid),
-            referredBy: d.referredBy || '',
-            referredByUid: d.referredByUid || '',
-            status: d.status || 'active',
-            role: 'user',
-            isAdmin: false,
-            emailVerified: fbUser.emailVerified,
-            createdAt: d.createdAt?.toDate?.()?.toISOString?.() || new Date().toISOString(),
-            updatedAt: d.updatedAt?.toDate?.()?.toISOString?.() || new Date().toISOString(),
-          };
-        } else {
-          const refCode = generateReferralCode(uid);
-          const safeName = (
-            fbUser.displayName ||
-            fbUser.email?.split('@')[0] ||
-            'RewardlyMember'
-          ).slice(0, 80);
-          await setDoc(userRef, {
-            uid,
-            displayName: safeName,
-            email: fbUser.email || '',
-            phone: '',
-            country: 'Bangladesh',
-            language: 'en',
-            referralCode: refCode,
-            referredBy: '',
-            status: 'active',
-            role: 'user',
-            emailVerified: fbUser.emailVerified,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-          profileData = {
-            uid,
-            displayName: safeName,
-            email: fbUser.email || '',
-            phone: '',
-            country: 'Bangladesh',
-            language: 'en',
-            referralCode: refCode,
-            status: 'active',
-            role: 'user',
-            isAdmin: false,
-            emailVerified: fbUser.emailVerified,
-            createdAt: new Date().toISOString(),
-            updatedAt: new Date().toISOString(),
-          };
-        }
+      const syncRes = await workersApi.syncProfile();
 
-        if (!fbUser.emailVerified) {
-          try {
-            await fbUser.reload();
-            if (auth.currentUser?.emailVerified) {
-              await auth.currentUser.getIdToken(true);
-            }
-          } catch {
-            // Keep existing verification state if reload is temporarily offline
+      if (!fbUser.emailVerified) {
+        try {
+          await fbUser.reload();
+          if (auth.currentUser?.emailVerified) {
+            await auth.currentUser.getIdToken(true);
           }
+        } catch {
+          // Keep existing verification state if reload is temporarily offline
         }
+      }
 
-        const effectiveEmailVerified = Boolean(auth.currentUser?.emailVerified ?? fbUser.emailVerified);
-        if (profileData) {
-          profileData.emailVerified = effectiveEmailVerified;
-        }
+      const effectiveEmailVerified = Boolean(auth.currentUser?.emailVerified ?? fbUser.emailVerified);
+      const rawProfile = (syncRes.user || {}) as Record<string, unknown>;
+      const profileData: UserProfile = {
+        uid,
+        displayName: String(rawProfile.displayName || fbUser.displayName || fbUser.email?.split('@')[0] || 'RewardlyMember'),
+        email: String(rawProfile.email || fbUser.email || ''),
+        phone: String(rawProfile.phone || ''),
+        country: String(rawProfile.country || 'Bangladesh'),
+        language: rawProfile.language === 'bn' ? 'bn' : 'en',
+        referralCode: String(rawProfile.referralCode || generateReferralCode(uid)),
+        referredBy: String(rawProfile.referredBy || ''),
+        referredByUid: String(rawProfile.referredByUid || ''),
+        status: (rawProfile.status as UserProfile['status']) || 'active',
+        role: 'user',
+        isAdmin: false,
+        emailVerified: effectiveEmailVerified,
+        createdAt: String(rawProfile.createdAt || new Date().toISOString()),
+        updatedAt: String(rawProfile.updatedAt || new Date().toISOString()),
+      };
 
-        if (effectiveEmailVerified) {
-          try {
-            const sessionRes = await workersApi.getAdminMe();
-            if (sessionRes.isAdmin && sessionRes.authorized) {
-              profileData.isAdmin = true;
-              setAdminSessionAuthTime(sessionRes.authTime);
-              setAdminVerificationError(null);
-            } else {
-              profileData.isAdmin = false;
-              setAdminSessionAuthTime(null);
-              setAdminVerificationError(null);
-            }
-          } catch (err: unknown) {
-            const msg = err instanceof Error ? err.message : '';
-            if (msg === 'SESSION_EXPIRED') {
-              throw new Error('SESSION_EXPIRED');
-            }
+      if (effectiveEmailVerified) {
+        try {
+          const sessionRes = await workersApi.getAdminMe();
+          if (sessionRes.isAdmin && sessionRes.authorized) {
+            profileData.isAdmin = true;
+            setAdminSessionAuthTime(sessionRes.authTime);
+            setAdminVerificationError(null);
+          } else {
             profileData.isAdmin = false;
             setAdminSessionAuthTime(null);
-            if (msg.includes('UNAUTHORIZED_ACCESS') || msg.includes('Forbidden')) {
-              setAdminVerificationError(null);
-            } else if (msg.includes('Admin access is not configured')) {
-              setAdminVerificationError(
-                'Cloudflare Worker secret ADMIN_EMAIL is not configured yet on earnova.'
-              );
-            } else {
-              setAdminVerificationError(mapServerError(msg || 'Unable to verify admin session.'));
-            }
+            setAdminVerificationError(null);
           }
-        } else {
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : '';
+          if (msg === 'SESSION_EXPIRED') {
+            throw new Error('SESSION_EXPIRED');
+          }
+          profileData.isAdmin = false;
           setAdminSessionAuthTime(null);
-          setAdminVerificationError(
-            'Email address is not verified yet. Verify your email or sign in with Google to activate admin verification.'
-          );
+          if (msg.includes('UNAUTHORIZED_ACCESS') || msg.includes('Forbidden')) {
+            setAdminVerificationError(null);
+          } else if (
+            msg.includes('ADMIN_EMAIL') ||
+            msg.includes('Admin access is not configured')
+          ) {
+            setAdminVerificationError(
+              'Cloudflare Worker secret ADMIN_EMAIL is not configured yet on earnova.'
+            );
+          } else {
+            setAdminVerificationError(mapServerError(msg || 'Unable to verify admin session.'));
+          }
         }
-        setUser(profileData);
-        setMode('firebase');
-      } catch (err) {
-        if (err instanceof Error && err.message === 'SESSION_EXPIRED') {
-          throw err;
-        }
-        handleFirestoreError(err, OperationType.GET, `users/${uid}`);
+      } else {
+        setAdminSessionAuthTime(null);
+        setAdminVerificationError(
+          'Email address is not verified yet. Verify your email or sign in with Google to activate admin verification.'
+        );
       }
 
-      try {
-        const walletSnap = await getDoc(doc(db, 'wallets', uid));
-        if (walletSnap.exists()) {
-          const w = walletSnap.data() as Record<string, unknown>;
-          setWallet({
-            uid,
-            availablePoints_x100000: readPointsUnits(w, 'availablePoints_x100000', 'availablePoints_x100'),
-            pendingPoints_x100000: readPointsUnits(w, 'pendingPoints_x100000', 'pendingPoints_x100'),
-            redeemedPoints_x100000: readPointsUnits(w, 'redeemedPoints_x100000', 'redeemedPoints_x100'),
-            lifetimeEarnedPoints_x100000: readPointsUnits(
-              w,
-              'lifetimeEarnedPoints_x100000',
-              'lifetimeEarnedPoints_x100'
-            ),
-            qualifyingEarnedPoints_x100000: readPointsUnits(
-              w,
-              'qualifyingEarnedPoints_x100000',
-              'qualifyingEarnedPoints_x100'
-            ),
-            todayEarnedPoints_x100000: readPointsUnits(
-              w,
-              'todayEarnedPoints_x100000',
-              'todayEarnedPoints_x100'
-            ),
-            lastEarnedDate: String(w.lastEarnedDate ?? getDhakaDateString()),
-            rewardedVideosToday: Number(w.rewardedVideosToday ?? 0),
-            rewardedVideoDate: String(w.rewardedVideoDate ?? getDhakaDateString()),
-            precisionVersion: Number(w.precisionVersion ?? 2),
-            updatedAt:
-              (w.updatedAt as { toDate?: () => Date } | undefined)?.toDate?.()?.toISOString?.() ||
-              String(w.updatedAt || new Date().toISOString()),
-          });
-        } else {
-          setWallet({
-            ...EMPTY_WALLET,
-            uid,
-            lastEarnedDate: getDhakaDateString(),
-            rewardedVideoDate: getDhakaDateString(),
-            updatedAt: new Date().toISOString(),
-          });
-        }
-      } catch (err) {
-        handleFirestoreError(err, OperationType.GET, `wallets/${uid}`);
+      setUser(profileData);
+      setMode('firebase');
+
+      const [dash, tvHistoryRes] = await Promise.all([
+        workersApi.getDashboard(),
+        workersApi.getTvRewardsHistory(20).catch(() => null),
+      ]);
+
+      if (dash.user) {
+        const u = dash.user;
+        setUser((prev) => ({
+          ...(prev || profileData),
+          displayName: String(u.displayName || profileData.displayName),
+          email: String(u.email || profileData.email),
+          phone: String(u.phone || ''),
+          country: String(u.country || 'Bangladesh'),
+          language: u.language === 'bn' ? 'bn' : 'en',
+          referralCode: String(u.referralCode || profileData.referralCode),
+          referredBy: String(u.referredBy || ''),
+          referredByUid: String(u.referredByUid || ''),
+          status: (u.status as UserProfile['status']) || 'active',
+          isAdmin: profileData.isAdmin,
+          emailVerified: effectiveEmailVerified,
+          createdAt: String(u.createdAt || profileData.createdAt),
+          updatedAt: String(u.updatedAt || profileData.updatedAt),
+        }));
       }
 
-      try {
-        const txSnap = await getDocs(
-          query(
-            collection(db, 'wallet_transactions'),
-            where('userId', '==', uid),
-            orderBy('createdAt', 'desc'),
-            limit(25)
-          )
-        );
-        setTransactions(
-          txSnap.docs.map((d) => {
-            const data = d.data() as Record<string, unknown>;
-            return {
-              ...(data as unknown as WalletTransaction),
-              transactionId: String(data.transactionId || d.id),
-              points_x100000: readPointsUnits(data, 'points_x100000', 'points_x100'),
-              metadata: (data.metadata as Record<string, unknown>) || {},
-              createdAt:
-                (data.createdAt as { toDate?: () => Date } | undefined)?.toDate?.()?.toISOString?.() ||
-                String(data.createdAt || new Date().toISOString()),
-            };
-          })
-        );
-      } catch {
-        setTransactions([]);
+      if (dash.settings && Object.keys(dash.settings).length > 0) {
+        setSettings(normalizeSettings(dash.settings));
       }
 
-      try {
-        const [attemptsSnap, checkinsSnap, refSnap, myRefSnap, subSnap, rchSnap, wdrSnap, adSnap] =
-          await Promise.all([
-            getDocs(query(collection(db, 'quiz_attempts'), where('userId', '==', uid), orderBy('createdAt', 'desc'), limit(25))),
-            getDocs(query(collection(db, 'daily_checkins'), where('userId', '==', uid), orderBy('createdAt', 'desc'), limit(14))),
-            getDocs(query(collection(db, 'referrals'), where('referrerUid', '==', uid), orderBy('createdAt', 'desc'), limit(25))),
-            getDoc(doc(db, 'referrals', uid)),
-            getDocs(query(collection(db, 'social_video_submissions'), where('userId', '==', uid), orderBy('createdAt', 'desc'), limit(20))),
-            getDocs(query(collection(db, 'recharge_requests'), where('userId', '==', uid), orderBy('createdAt', 'desc'), limit(20))),
-            getDocs(query(collection(db, 'withdrawal_requests'), where('userId', '==', uid), orderBy('createdAt', 'desc'), limit(20))),
-            getDocs(query(collection(db, 'ad_reward_records'), where('userId', '==', uid), orderBy('createdAt', 'desc'), limit(20))),
-          ]);
+      if (dash.wallet) {
+        const w = dash.wallet as unknown as Record<string, unknown>;
+        setWallet({
+          uid,
+          availablePoints_x100000: readPointsUnits(w, 'availablePoints_x100000', 'availablePoints_x100'),
+          pendingPoints_x100000: readPointsUnits(w, 'pendingPoints_x100000', 'pendingPoints_x100'),
+          redeemedPoints_x100000: readPointsUnits(w, 'redeemedPoints_x100000', 'redeemedPoints_x100'),
+          lifetimeEarnedPoints_x100000: readPointsUnits(
+            w,
+            'lifetimeEarnedPoints_x100000',
+            'lifetimeEarnedPoints_x100'
+          ),
+          qualifyingEarnedPoints_x100000: readPointsUnits(
+            w,
+            'qualifyingEarnedPoints_x100000',
+            'qualifyingEarnedPoints_x100'
+          ),
+          todayEarnedPoints_x100000: readPointsUnits(
+            w,
+            'todayEarnedPoints_x100000',
+            'todayEarnedPoints_x100'
+          ),
+          lastEarnedDate: String(w.lastEarnedDate ?? getDhakaDateString()),
+          rewardedVideosToday: Number(w.rewardedVideosToday ?? 0),
+          rewardedVideoDate: String(w.rewardedVideoDate ?? getDhakaDateString()),
+          precisionVersion: Number(w.precisionVersion ?? 2),
+          updatedAt: String(w.updatedAt || new Date().toISOString()),
+        });
+      } else {
+        setWallet({
+          ...EMPTY_WALLET,
+          uid,
+          lastEarnedDate: getDhakaDateString(),
+          rewardedVideoDate: getDhakaDateString(),
+          updatedAt: new Date().toISOString(),
+        });
+      }
 
-        setQuizAttempts(
-          attemptsSnap.docs.map((d) => {
-            const data = d.data() as Record<string, unknown>;
-            return {
-              ...(data as unknown as QuizAttempt),
-              attemptId: String(data.attemptId || d.id),
-              pointsAwarded_x100000: readPointsUnits(data, 'pointsAwarded_x100000', 'pointsAwarded_x100'),
-              createdAt:
-                (data.createdAt as { toDate?: () => Date } | undefined)?.toDate?.()?.toISOString?.() ||
-                String(data.createdAt || new Date().toISOString()),
-            };
-          })
-        );
-        setCheckins(
-          checkinsSnap.docs.map((d) => {
-            const data = d.data() as Record<string, unknown>;
-            return {
-              ...(data as unknown as DailyCheckin),
-              checkinId: String(data.checkinId || d.id),
-              bonusType: 'daily',
-              rewardPoints_x100000: readPointsUnits(data, 'rewardPoints_x100000', 'rewardPoints_x100'),
-              createdAt:
-                (data.createdAt as { toDate?: () => Date } | undefined)?.toDate?.()?.toISOString?.() ||
-                String(data.createdAt || new Date().toISOString()),
-            };
-          })
-        );
-        setReferrals(
-          refSnap.docs.map((d) => {
-            const data = d.data() as Record<string, unknown>;
-            return {
-              ...(data as unknown as ReferralRecord),
-              referralId: String(data.referralId || d.id),
-              qualifyingPoints_x100000: readPointsUnits(
-                data,
-                'qualifyingPoints_x100000',
-                'qualifyingPoints_x100'
-              ),
-              qualificationThreshold_x100000:
-                readPointsUnits(data, 'qualificationThreshold_x100000', 'qualificationThreshold_x100') ||
-                CONFIRMED_REWARDS_X100000.REFERRAL_THRESHOLD,
-              rewardPoints_x100000:
-                readPointsUnits(data, 'rewardPoints_x100000', 'rewardPoints_x100') ||
-                CONFIRMED_REWARDS_X100000.REFERRAL_BONUS,
-              createdAt:
-                (data.createdAt as { toDate?: () => Date } | undefined)?.toDate?.()?.toISOString?.() ||
-                String(data.createdAt || new Date().toISOString()),
-            };
-          })
-        );
-        if (myRefSnap.exists()) {
-          const mr = myRefSnap.data() as Record<string, unknown>;
-          setMyReferralRecord({
-            ...(mr as unknown as ReferralRecord),
+      setTransactions(
+        (dash.transactions || []).map((data) => ({
+          ...(data as unknown as WalletTransaction),
+          transactionId: String(data.transactionId || ''),
+          points_x100000: readPointsUnits(data, 'points_x100000', 'points_x100'),
+          metadata: (data.metadata as Record<string, unknown>) || {},
+          createdAt: String(data.createdAt || new Date().toISOString()),
+        }))
+      );
+      setQuizAttempts(
+        (dash.quizAttempts || []).map((item) => {
+          const data = item as unknown as Record<string, unknown>;
+          return {
+            ...item,
+            pointsAwarded_x100000: readPointsUnits(data, 'pointsAwarded_x100000', 'pointsAwarded_x100'),
+            createdAt: String(data.createdAt || new Date().toISOString()),
+          };
+        })
+      );
+      setCheckins(
+        (dash.checkins || []).map((item) => {
+          const data = item as unknown as Record<string, unknown>;
+          return {
+            ...item,
+            bonusType: 'daily',
+            rewardPoints_x100000: readPointsUnits(data, 'rewardPoints_x100000', 'rewardPoints_x100'),
+            createdAt: String(data.createdAt || new Date().toISOString()),
+          };
+        })
+      );
+      setReferrals(
+        (dash.referrals || []).map((item) => {
+          const data = item as unknown as Record<string, unknown>;
+          return {
+            ...item,
             qualifyingPoints_x100000: readPointsUnits(
-              mr,
+              data,
               'qualifyingPoints_x100000',
               'qualifyingPoints_x100'
             ),
             qualificationThreshold_x100000:
-              readPointsUnits(mr, 'qualificationThreshold_x100000', 'qualificationThreshold_x100') ||
+              readPointsUnits(data, 'qualificationThreshold_x100000', 'qualificationThreshold_x100') ||
               CONFIRMED_REWARDS_X100000.REFERRAL_THRESHOLD,
             rewardPoints_x100000:
-              readPointsUnits(mr, 'rewardPoints_x100000', 'rewardPoints_x100') ||
+              readPointsUnits(data, 'rewardPoints_x100000', 'rewardPoints_x100') ||
               CONFIRMED_REWARDS_X100000.REFERRAL_BONUS,
-          });
-        } else {
-          setMyReferralRecord(null);
-        }
-        setSocialVideos(
-          subSnap.docs.map((d) => {
-            const data = d.data() as Record<string, unknown>;
-            return {
-              ...(data as unknown as SocialVideoSubmission),
-              submissionId: String(data.submissionId || d.id),
-              rewardedMilestones: Number(data.rewardedMilestones ?? 0),
-              pointsEarned_x100000: readPointsUnits(data, 'pointsEarned_x100000', 'pointsEarned_x100'),
-              createdAt:
-                (data.createdAt as { toDate?: () => Date } | undefined)?.toDate?.()?.toISOString?.() ||
-                String(data.createdAt || new Date().toISOString()),
-            };
-          })
-        );
-        setRecharges(
-          rchSnap.docs.map((d) => {
-            const data = d.data() as Record<string, unknown>;
-            return {
-              ...(data as unknown as RechargeRequest),
-              requestId: String(data.requestId || d.id),
-              pointsRequired_x100000: readPointsUnits(data, 'pointsRequired_x100000', 'pointsRequired_x100'),
-              createdAt:
-                (data.createdAt as { toDate?: () => Date } | undefined)?.toDate?.()?.toISOString?.() ||
-                String(data.createdAt || new Date().toISOString()),
-            };
-          })
-        );
-        setWithdrawals(
-          wdrSnap.docs.map((d) => {
-            const data = d.data() as Record<string, unknown>;
-            return {
-              ...(data as unknown as CashWithdrawalRequest),
-              withdrawalId: String(data.withdrawalId || d.id),
-              pointsRequired_x100000: readPointsUnits(data, 'pointsRequired_x100000', 'pointsRequired_x100'),
-              createdAt:
-                (data.createdAt as { toDate?: () => Date } | undefined)?.toDate?.()?.toISOString?.() ||
-                String(data.createdAt || new Date().toISOString()),
-            };
-          })
-        );
-        setAdRewardRecords(
-          adSnap.docs.map((d) => {
-            const data = d.data() as Record<string, unknown>;
-            return {
-              ...(data as unknown as AdRewardRecord),
-              recordId: String(data.recordId || d.id),
-              rewardPoints_x100000:
-                readPointsUnits(data, 'pointsAwarded_x100000', 'pointsAwarded_x100') ||
-                readPointsUnits(data, 'rewardPoints_x100000', 'rewardPoints_x100'),
-              createdAt:
-                (data.createdAt as { toDate?: () => Date } | undefined)?.toDate?.()?.toISOString?.() ||
-                String(data.createdAt || new Date().toISOString()),
-            };
-          })
-        );
-      } catch {
-        // Optional index-dependent collections fall back cleanly
-      }
-
-      try {
-        const [remoteStatus, tvSummaryRes, tvHistoryRes] = await Promise.all([
-          workersApi.getAdStatus(),
-          workersApi.getTvRewardsSummary().catch(() => null),
-          workersApi.getTvRewardsHistory(20).catch(() => null),
-        ]);
-        setRemoteAdStatus({
-          completedToday: remoteStatus.videosCompletedToday,
-          remainingToday: remoteStatus.remainingVideosToday,
-          pointsEarnedToday_x100000: remoteStatus.pointsEarnedToday_x100000,
-          dailyLimit: remoteStatus.dailyLimit,
-          dailyMaxPoints_x100000: remoteStatus.dailyMaxPoints_x100000,
-          rewardPerAd_x100000: remoteStatus.rewardPerVideo_x100000,
-          dhakaDate: remoteStatus.dhakaDate,
-          resetTimezone: 'Asia/Dhaka',
-          providerConfigured: remoteStatus.providerConfigured,
-          providerName: settings.adProviderName,
-          campaignEnabled: remoteStatus.campaignEnabled,
+            createdAt: String(data.createdAt || new Date().toISOString()),
+          };
+        })
+      );
+      if (dash.myReferralRecord) {
+        const mr = dash.myReferralRecord as unknown as Record<string, unknown>;
+        setMyReferralRecord({
+          ...dash.myReferralRecord,
+          qualifyingPoints_x100000: readPointsUnits(
+            mr,
+            'qualifyingPoints_x100000',
+            'qualifyingPoints_x100'
+          ),
+          qualificationThreshold_x100000:
+            readPointsUnits(mr, 'qualificationThreshold_x100000', 'qualificationThreshold_x100') ||
+            CONFIRMED_REWARDS_X100000.REFERRAL_THRESHOLD,
+          rewardPoints_x100000:
+            readPointsUnits(mr, 'rewardPoints_x100000', 'rewardPoints_x100') ||
+            CONFIRMED_REWARDS_X100000.REFERRAL_BONUS,
         });
-        if (tvSummaryRes?.summary) {
-          setTvRewardsSummary(tvSummaryRes.summary);
-        }
-        if (tvHistoryRes) {
-          setTvRewardLedger(tvHistoryRes.ledger || []);
-          setTvViewingSessions(tvHistoryRes.sessions || []);
-        }
-      } catch {
-        // Workers optional when mounted separately
+      } else {
+        setMyReferralRecord(null);
+      }
+      setSocialVideos(dash.socialVideos || []);
+      setRecharges(dash.recharges || []);
+      setWithdrawals(dash.withdrawals || []);
+      setAdRewardRecords(dash.adRewardRecords || []);
+      setNotifications(dash.notifications || []);
+
+      if (dash.adStatus) {
+        setRemoteAdStatus({
+          completedToday: dash.adStatus.videosCompletedToday,
+          remainingToday: dash.adStatus.remainingVideosToday,
+          pointsEarnedToday_x100000: dash.adStatus.pointsEarnedToday_x100000,
+          dailyLimit: dash.adStatus.dailyLimit,
+          dailyMaxPoints_x100000: dash.adStatus.dailyMaxPoints_x100000,
+          rewardPerAd_x100000: dash.adStatus.rewardPerVideo_x100000,
+          dhakaDate: dash.adStatus.dhakaDate,
+          resetTimezone: 'Asia/Dhaka',
+          providerConfigured: dash.adStatus.providerConfigured,
+          providerName: settings.adProviderName,
+          campaignEnabled: dash.adStatus.campaignEnabled,
+        });
+      }
+      if (dash.tvRewardsSummary) {
+        setTvRewardsSummary(dash.tvRewardsSummary);
+      }
+      if (tvHistoryRes) {
+        setTvRewardLedger(tvHistoryRes.ledger || []);
+        setTvViewingSessions(tvHistoryRes.sessions || []);
       }
 
       await loadPublicCatalog();
@@ -1369,17 +1214,23 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
 
     try {
-      await updateDoc(doc(db, 'users', user.uid), {
+      const res = await workersApi.updateProfile({
         displayName: updates.displayName ?? user.displayName,
         phone: updates.phone ?? user.phone ?? '',
         country: updates.country ?? user.country ?? 'Bangladesh',
         language: updates.language ?? user.language,
-        updatedAt: serverTimestamp(),
       });
-      setUser({ ...user, ...updates, updatedAt: new Date().toISOString() });
-      return { ok: true, message: 'Profile saved to Firestore.' };
+      setUser({
+        ...user,
+        ...updates,
+        updatedAt: String(res.user?.updatedAt || new Date().toISOString()),
+      });
+      return { ok: true, message: 'Profile saved.' };
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${user.uid}`);
+      return {
+        ok: false,
+        message: mapServerError(err instanceof Error ? err.message : 'Unable to save profile.'),
+      };
     }
   };
 
@@ -1505,7 +1356,7 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
         try {
           const res = await workersApi.claimCheckin();
           if (firebaseUser) await loadFirebaseData(firebaseUser);
-          return { ok: true, message: res.message };
+          return { ok: !res.deduplicated, message: res.message };
         } catch (err: unknown) {
           const msg = err instanceof Error ? err.message : 'Workers API unavailable.';
           return { ok: false, message: mapServerError(msg) };
@@ -2323,9 +2174,9 @@ export const RewardsProvider: React.FC<{ children: React.ReactNode }> = ({ child
     );
     if (mode === 'firebase' && user) {
       try {
-        await updateDoc(doc(db, 'notifications', notificationId), { read: true });
+        await workersApi.markNotificationRead(notificationId);
       } catch {
-        // Ignore if sandbox-only notification
+        // Ignore if sandbox-only or offline
       }
     }
   };

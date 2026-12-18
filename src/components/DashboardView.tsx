@@ -144,7 +144,7 @@ export const DashboardView: React.FC = () => {
 
       {/* Prominent Glossy Navy Balance Card + Daily Progress */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <div className="lg:col-span-8 glossy-navy-card rounded-3xl p-6 md:p-8 text-white flex flex-col justify-between">
+        <div className="lg:col-span-8 glossy-navy-card rounded-3xl p-6 md:p-8 text-white flex flex-col justify-between transition-all duration-300 ease-out hover:scale-[1.01] hover:shadow-[0_26px_52px_-16px_rgba(11,31,69,0.5)] motion-reduce:transform-none">
           <div className="flex flex-wrap items-start justify-between gap-4 mb-6">
             <div>
               <div className="text-xs font-medium text-white/75 mb-1">
@@ -191,7 +191,7 @@ export const DashboardView: React.FC = () => {
         </div>
 
         {/* Daily Progress & Stats Card */}
-        <div className="lg:col-span-4 glass-surface rounded-3xl p-6 flex flex-col justify-between">
+        <div className="lg:col-span-4 glass-surface rounded-3xl p-6 flex flex-col justify-between transition-all duration-300 ease-out hover:scale-[1.015] hover:border-[#2878F0]/35 hover:shadow-[0_18px_36px_-12px_rgba(23,78,166,0.2)] motion-reduce:transform-none">
           <div>
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-semibold text-[#0B1F45]/70">{t.dashboard.todayEarnings}</span>
@@ -243,13 +243,13 @@ export const DashboardView: React.FC = () => {
               <Link
                 key={mod.to}
                 to={mod.to}
-                className="glass-surface rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3 hover:border-[#2878F0]/40 hover:shadow-md transition-all group"
+                className="glass-surface rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3 transition-all duration-300 ease-out hover:scale-[1.02] hover:-translate-y-0.5 hover:border-[#2878F0]/45 hover:shadow-[0_18px_36px_-12px_rgba(23,78,166,0.22)] active:scale-[0.99] motion-reduce:transform-none group"
               >
                 <div className="flex items-start justify-between gap-2">
-                  <div className="w-10 h-10 rounded-xl bg-[#EAF1FC] text-[#174EA6] group-hover:bg-[#2878F0] group-hover:text-white flex items-center justify-center shrink-0 transition-colors">
+                  <div className="w-10 h-10 rounded-xl bg-[#EAF1FC] text-[#174EA6] group-hover:bg-[#2878F0] group-hover:text-white flex items-center justify-center shrink-0 transition-colors duration-300">
                     <Icon className="w-5 h-5" />
                   </div>
-                  <ArrowRight className="w-4 h-4 text-[#0B1F45]/35 group-hover:text-[#2878F0] shrink-0 transition-colors" />
+                  <ArrowRight className="w-4 h-4 text-[#0B1F45]/35 group-hover:text-[#2878F0] group-hover:translate-x-0.5 shrink-0 transition-all duration-300" />
                 </div>
                 <div className="min-w-0">
                   <div className="text-sm font-bold text-[#0B1F45] truncate">{mod.title}</div>

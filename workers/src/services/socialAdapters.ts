@@ -1,4 +1,4 @@
-import { WorkersEnv } from '../repositories/firestoreRest';
+import { WorkersEnv } from '../repositories/d1Store';
 
 export type SupportedPlatform = 'youtube' | 'facebook' | 'tiktok' | 'instagram';
 
