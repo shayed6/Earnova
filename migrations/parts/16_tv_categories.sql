@@ -1,0 +1,9 @@
+CREATE TABLE IF NOT EXISTS tv_categories (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  name_bn TEXT NOT NULL DEFAULT '',
+  slug TEXT NOT NULL,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  is_active INTEGER NOT NULL DEFAULT 1
+)
+;
